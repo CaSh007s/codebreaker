@@ -43,6 +43,7 @@ export interface AuthResponse {
 }
 
 export interface FriendRecord {
+  is_online?: boolean;
   user_id: string;
   username: string;
   discriminator: string;

@@ -63,6 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const updateMissionState = (event: Event) => {
       const active = (event as CustomEvent<{ active?: boolean }>).detail?.active === true;
       setMultiplayerMissionActive(active);
+      if (active) setMobileMenuOpen(false);
     };
     window.addEventListener("codebreaker-mission-state", updateMissionState);
     return () => window.removeEventListener("codebreaker-mission-state", updateMissionState);
@@ -133,13 +134,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const missionActive = (pathname === "/play" && singlePlayerMissionActive) || multiplayerMissionActive;
   const showAppNavigation = pathname !== "/" && !missionActive;
-  const showMobileNavigation = pathname !== "/";
+  const showMobileNavigation = showAppNavigation && Boolean(account);
   const showMobileUtility = showMobileNavigation && pathname !== "/friends";
   const showGlobalUtility = showAppNavigation && pathname !== "/friends";
   const navigation = account ? [...PUBLIC_NAVIGATION, ...ACCOUNT_NAVIGATION] : PUBLIC_NAVIGATION;
-  const mobileNavigation = account
-    ? [...PUBLIC_NAVIGATION, ACCOUNT_NAVIGATION[1]]
-    : [...PUBLIC_NAVIGATION, LOGIN_NAVIGATION];
+  const mobileNavigation = [...PUBLIC_NAVIGATION, ACCOUNT_NAVIGATION[1]];
 
   return (
     <div className="app-shell min-h-dvh bg-[#080a08]">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { type ReactNode, useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSocket } from "@/hooks/useSocket";
@@ -398,10 +398,12 @@ function Room({ roomId }: { roomId: string }) {
               copyLink={copyLink}
               copied={copied}
               myPlayerId={playerId}
+              inviteControl={user && (roomData?.host_id === user.user_id || (api.isLocalAccount() && searchParams.has("mode"))) && (
+                <FriendChallenges roomId={roomId} initialFriend={searchParams.get("friend")}
+                  locked={!isConnected || Object.keys(roomData?.players || {}).length >= 2} />
+              )}
             />
-            {user && searchParams.has("mode") && <button className="my-2 text-xs underline" onClick={() => router.push("/multiplayer?configure=true")}>Configure a new room</button>}
-            {user && (roomData?.host_id === user.user_id || (api.isLocalAccount() && searchParams.has("mode"))) &&
-              <FriendChallenges roomId={roomId} initialFriend={searchParams.get("friend")} locked={!isConnected || Object.keys(roomData?.players || {}).length >= 2} />}
+
           </motion.div>
         )}
 
@@ -808,6 +810,7 @@ interface LobbyProps {
   copyLink: () => void;
   copied: boolean;
   myPlayerId: string | null;
+  inviteControl: ReactNode;
 }
 
 function Lobby({
@@ -818,6 +821,7 @@ function Lobby({
   copyLink,
   copied,
   myPlayerId,
+  inviteControl,
 }: LobbyProps) {
   const players = roomData?.players ? Object.values(roomData.players) : [];
 
@@ -899,12 +903,15 @@ function Lobby({
             </span>
             <code className="text-[#538d4e] font-mono text-xs">{roomId}</code>
           </div>
-          <button
-            onClick={copyLink}
-            className={`w-full py-2 px-4 rounded-md font-mono text-[10px] uppercase transition-all flex items-center justify-center gap-2 border ${copied ? "bg-[#538d4e]/20 border-[#538d4e] text-[#538d4e]" : "bg-white/5 border-white/10 text-slate-400 hover:bg-white/10"}`}
-          >
-            {copied ? "LINK_COPIED" : "COPY_INVITATION_LINK"}
-          </button>
+          <div className={inviteControl ? "grid grid-cols-2 gap-2" : undefined}>
+            <button
+              onClick={copyLink}
+              className={`${inviteControl ? "min-h-11" : ""} w-full py-2 px-4 rounded-md font-mono text-[10px] uppercase transition-all flex items-center justify-center gap-2 border ${copied ? "bg-[#538d4e]/20 border-[#538d4e] text-[#538d4e]" : "bg-white/5 border-white/10 text-slate-400 hover:bg-white/10"}`}
+            >
+              {copied ? "LINK_COPIED" : inviteControl ? "Copy Link" : "COPY_INVITATION_LINK"}
+            </button>
+            {inviteControl}
+          </div>
         </div>
       </div>
     </div>
