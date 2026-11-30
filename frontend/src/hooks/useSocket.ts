@@ -21,6 +21,7 @@ export const useSocket = (room?: string) => {
       path: "/socket.io",
       transports: ["websocket", "polling"],
       tryAllTransports: true,
+      withCredentials: true,
       autoConnect: false,
     });
     let revision = -1;
@@ -58,12 +59,21 @@ export const useSocket = (room?: string) => {
     connection.on("error", (error) => {
       setLastError({ message: typeof error === "string" ? error : error.message || error.error || "AN_ERROR_OCCURRED" });
     });
+    const offline = () => setIsConnected(false);
+    const online = () => {
+      if (connection.connected) setIsConnected(true);
+      else connection.connect();
+    };
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
     connection.connect();
     const heartbeat = setInterval(() => {
       if (connection.connected) connection.emit("room_heartbeat", { room_id: room });
     }, 60_000);
     return () => {
       clearInterval(heartbeat);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
       let closed = false;
       const close = () => {
         if (closed) return;

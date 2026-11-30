@@ -74,7 +74,13 @@ class MemoryStore:
         self._purge(key)
         return self._values.get(key)
 
-    async def set(self, key: str, value: Any, ex: int | None = None, **_):
+    async def mget(self, keys):
+        return [await self.get(key) for key in keys]
+
+    async def set(self, key: str, value: Any, ex: int | None = None, nx: bool = False, **_):
+        self._purge(key)
+        if nx and key in self._values:
+            return False
         self._values[key] = value
         if ex is None:
             self._expiry.pop(key, None)

@@ -2,11 +2,24 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 
 export default function MultiplayerLanding() {
   const router = useRouter();
+  const configure = useSearchParams().has("configure");
+  const [checkingAccount, setCheckingAccount] = useState(!configure);
+  useEffect(() => {
+    let active = true;
+    if (configure) return;
+    void api.getCurrentAccount().then(account => {
+      if (!active) return;
+      if (account) router.replace(`/multiplayer/${uuidv4().slice(0, 8)}?mode=standard&level=3&repeats=false`);
+      else setCheckingAccount(false);
+    }).catch(() => { if (active) setCheckingAccount(false); });
+    return () => { active = false; };
+  }, [configure, router]);
   const [selectedLevel, setSelectedLevel] = useState(0);
   const [category, setCategory] = useState<"standard" | "overdrive">(
     "standard",
@@ -78,6 +91,8 @@ export default function MultiplayerLanding() {
       `/multiplayer/${roomId}?mode=${category}&level=${MISSION_LEVELS[category][selectedLevel].length}&repeats=${category === "overdrive" ? "true" : allowRepeats}`,
     );
   };
+
+  if (checkingAccount && !configure) return <main role="status">Opening multiplayer…</main>;
 
   return (
     <main className="relative flex h-dvh w-full flex-col bg-[#0a0a0b] text-slate-100 overflow-hidden selection:bg-[#538d4e]/30 p-6 sm:p-10">

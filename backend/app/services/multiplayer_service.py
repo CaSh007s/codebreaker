@@ -3,7 +3,7 @@ import redis.asyncio as redis
 import os
 import random
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from functools import wraps
 from typing import Optional, Dict, Any
 from dotenv import load_dotenv
@@ -13,6 +13,7 @@ load_dotenv()
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 from app.services.game_service import GameService
+CHALLENGE_SECONDS = 300
 ROOM_EXPIRY = 15 * 60  # 15 minutes in seconds
 
 def room_transaction(method):
@@ -54,7 +55,7 @@ class MultiplayerService:
         await self.redis_client.set(key, json.dumps(room_data), ex=ROOM_EXPIRY)
 
     @room_transaction
-    async def create_room(self, room_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
+    async def create_room(self, room_id: str, config: Dict[str, Any], host_id=None) -> Dict[str, Any]:
         existing = await self.get_room(room_id)
         if existing:
             return existing
@@ -68,6 +69,8 @@ class MultiplayerService:
         
         room_data = {
             "room_id": room_id,
+            "host_id": host_id,
+            "generation": secrets.token_hex(16),
             "players": {},
             "config": config,
             "status": "waiting",
@@ -113,8 +116,63 @@ class MultiplayerService:
         if room and any(p["sid"] == sid and p.get("connected") for p in room["players"].values()):
             await self.redis_client.expire(self._get_room_key(room_id), ROOM_EXPIRY)
 
+    @staticmethod
+    def challenge_key(sender, recipient):
+        return f"friend_challenge:{sender}:{recipient}"
+
     @room_transaction
-    async def register_player(self, room_id: str, sid: str, player_info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    async def issue_challenge(self, room_id, sender, recipient):
+        room = await self.get_room(room_id)
+        if not room or room.get("host_id") != sender or not any(
+            p.get("account_id") == sender for p in room["players"].values()
+        ):
+            raise ValueError("Only the waiting room host can invite friends")
+        if room["status"] != "waiting" or len(room["players"]) >= 2:
+            raise ValueError("Room is full")
+        now = datetime.now(timezone.utc)
+        challenge = {
+            "challenge_id": secrets.token_urlsafe(24), "room_id": room_id,
+            "generation": room["generation"], "created_at": now.isoformat(),
+            "expires_at": (now + timedelta(seconds=CHALLENGE_SECONDS)).isoformat(),
+        }
+        key = self.challenge_key(sender, recipient)
+        if not await self.redis_client.set(key, json.dumps(challenge), ex=CHALLENGE_SECONDS, nx=True):
+            remaining = await self.redis_client.ttl(key)
+            raise ValueError(f"Friend already invited. Try again in {max(1, remaining)} seconds")
+        return challenge
+
+    async def active_challenges(self, user_id, friends, *, outgoing):
+        peers = [f["user_id"] for f in friends if f["status"] == "accepted"]
+        if not peers:
+            return {}
+        keys = [self.challenge_key(user_id, peer) if outgoing else self.challenge_key(peer, user_id)
+                for peer in peers]
+        values = await self.redis_client.mget(keys)
+        return {peer: json.loads(value) for peer, value in zip(peers, values) if value}
+
+    async def challenge_notifications(self, user_id, friends):
+        invites = await self.active_challenges(user_id, friends, outgoing=False)
+        notifications = []
+        for friend in friends:
+            invite = invites.get(friend["user_id"])
+            if not invite:
+                continue
+            room = await self.get_room(invite["room_id"])
+            if (not room or room.get("generation") != invite["generation"]
+                    or room["status"] != "waiting" or len(room["players"]) >= 2
+                    or invite["challenge_id"] in room.get("accepted_challenges", [])
+                    or not any(p.get("account_id") == friend["user_id"] for p in room["players"].values())):
+                continue
+            notifications.append({
+                "notification_id": invite["challenge_id"], "kind": "game_invite",
+                "title": "Multiplayer challenge", "body": f'{friend["username"]} invited you to play. Accept to join.',
+                "payload": {k: invite[k] for k in ("room_id", "challenge_id", "expires_at")},
+                "created_at": invite["created_at"], "read": False,
+            })
+        return notifications
+
+    @room_transaction
+    async def register_player(self, room_id: str, sid: str, player_info: Dict[str, Any], account_id=None, challenge_id=None) -> Optional[Dict[str, Any]]:
         """
         Explicitly adds a new player to the room during setup.
         """
@@ -150,7 +208,21 @@ class MultiplayerService:
         if len(room["players"]) >= 2:
             return {"error": "Room is full"}
 
+        if challenge_id is not None:
+            if room["status"] != "waiting":
+                return {"error": "Challenge is unavailable"}
+            key = self.challenge_key(room.get("host_id"), account_id)
+            raw = await self.redis_client.get(key) if account_id else None
+            invite = json.loads(raw) if raw else {}
+            if (invite.get("challenge_id") != challenge_id or invite.get("room_id") != room_id
+                    or invite.get("generation") != room.get("generation")
+                    or challenge_id in room.get("accepted_challenges", [])
+                    or not any(p.get("account_id") == room.get("host_id") for p in room["players"].values())):
+                return {"error": "Challenge has expired or is unavailable"}
+            room.setdefault("accepted_challenges", []).append(challenge_id)
+
         room["players"][player_id] = {
+            "account_id": account_id,
             "player_id": player_id,
             "token": token,
             "sid": sid,

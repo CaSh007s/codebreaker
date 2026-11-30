@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
@@ -23,7 +23,7 @@ import logging
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
-from app.socket_manager import app_sio, configure_socket_manager
+from app.socket_manager import app_sio, configure_socket_manager, sio
 from app.models.account import (
     AccountCredentials,
     AccountCallsignUpdate,
@@ -293,13 +293,34 @@ async def remove_friend(request: Request, other_user_id: str):
 
 
 @app.post("/social/friends/{other_user_id}/challenge", response_model=ChallengeResponse)
-async def challenge_friend(request: Request, other_user_id: str, challenge: ChallengeRequest):
+async def challenge_friend(request: Request, other_user_id: str, challenge: ChallengeRequest, background_tasks: BackgroundTasks):
     user = await authenticated_user(request)
     try:
-        await account_service.challenge_friend(user["user_id"], other_user_id, challenge.room_id)
+        await account_service.assert_friends(user["user_id"], other_user_id)
+        invite = await multiplayer_service.issue_challenge(challenge.room_id, user["user_id"], other_user_id)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return ChallengeResponse(room_id=challenge.room_id)
+    payload = {k: invite[k] for k in ("challenge_id", "room_id", "expires_at")}
+    await sio.emit("challenges_changed", to=f"account:{other_user_id}")
+    await sio.emit("challenges_changed", to=f"account:{user['user_id']}")
+    background_tasks.add_task(deliver_challenge_push, other_user_id, user["username"], payload)
+    return ChallengeResponse(**payload)
+
+
+async def deliver_challenge_push(recipient_id, username, payload):
+    try:
+        await account_service.send_push(recipient_id, "Multiplayer challenge",
+                                        f"{username} invited you to play.", payload)
+    except Exception:
+        logger.warning("Challenge push delivery failed", exc_info=True)
+
+
+@app.get("/social/challenges/cooldowns")
+async def challenge_cooldowns(request: Request):
+    user = await authenticated_user(request)
+    friends = await account_service.list_friends(user["user_id"])
+    invites = await multiplayer_service.active_challenges(user["user_id"], friends, outgoing=True)
+    return {peer: invite["expires_at"] for peer, invite in invites.items()}
 
 
 @app.get("/social/messages/{other_user_id}", response_model=List[DirectMessageRecord])
@@ -364,7 +385,10 @@ async def unblock_user(request: Request, other_user_id: str):
 @app.get("/social/notifications", response_model=List[NotificationRecord])
 async def list_notifications(request: Request):
     user = await authenticated_user(request)
-    return await account_service.list_notifications(user["user_id"])
+    notifications = await account_service.list_notifications(user["user_id"])
+    friends = await account_service.list_friends(user["user_id"])
+    challenges = await multiplayer_service.challenge_notifications(user["user_id"], friends)
+    return sorted(notifications + challenges, key=lambda row: row["created_at"], reverse=True)
 
 
 @app.post("/social/notifications/{notification_id}/read", status_code=204)

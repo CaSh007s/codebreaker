@@ -151,6 +151,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className={`app-shell-content min-h-dvh transition-[padding] duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${showAppNavigation ? (sidebarOpen ? "lg:pl-64" : "lg:pl-[84px]") : ""}`}>
         {showGlobalUtility && <DesktopUtilityBar />}
+        {showAppNavigation && <div className="fixed right-4 top-3 z-[175] lg:right-6 lg:top-4"><NotificationCenter /></div>}
         {children}
       </div>
     </div>
@@ -232,14 +233,14 @@ function DesktopSidebar({
 }
 
 function MobileSearchBar() {
-  return <div className="fixed inset-x-3 top-3 z-[170] lg:hidden"><ProfileSearch /></div>;
+  return <div className="fixed left-3 right-16 top-3 z-[170] lg:hidden"><ProfileSearch /></div>;
 }
 
 function DesktopUtilityBar() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-[120] hidden items-start justify-center px-6 pt-4 lg:flex">
       <div className="pointer-events-auto w-full max-w-lg"><ProfileSearch /></div>
-      <div className="pointer-events-auto absolute right-6 top-4"><NotificationCenter /></div>
+
     </div>
   );
 }

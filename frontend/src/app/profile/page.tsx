@@ -163,8 +163,7 @@ function ProfileContent({ requestedIdentity, onBack }: { requestedIdentity: stri
     setError(null);
     try {
       const roomId = crypto.randomUUID().slice(0, 8);
-      await api.challengeFriend(profile.user_id, roomId);
-      router.push(`/multiplayer/${roomId}?mode=standard&level=4&repeats=false&direct=true`);
+      router.push(`/multiplayer/${roomId}?mode=standard&level=4&repeats=false&friend=${encodeURIComponent(profile.user_id)}`);
     } catch (requestError) {
       setError((requestError as Error).message);
     } finally {

@@ -37,6 +37,7 @@ app_sio = socketio.ASGIApp(sio)
 # Track which room a SID is in for easier cleanup
 sid_to_room = {}
 sid_to_user = {}
+sid_profiles = {}
 
 # Chat constants
 MAX_MESSAGE_LENGTH = 200
@@ -52,7 +53,7 @@ def game_event(handler):
     """Validate socket envelopes and report datastore failures to the client."""
     @wraps(handler)
     async def wrapped(sid, data):
-        if not isinstance(data, dict) or not isinstance(data.get("room_id"), str) or not 1 <= len(data["room_id"]) <= 128:
+        if not isinstance(data, dict) or not isinstance(data.get("room_id"), str) or data["room_id"].startswith("account:") or not 1 <= len(data["room_id"]) <= 128:
             await sio.emit("error", {"message": "Invalid room request"}, to=sid)
             return
         info = data.get("player_info")
@@ -121,10 +122,13 @@ def _get_player_username(room, sid):
 async def publish_room(event, room, *, to=None):
     """Never send the answer, mapping, session IDs or private hints during play."""
     public = deepcopy(room)
+    public.pop("accepted_challenges", None)
+    public.pop("generation", None)
     public.pop("feedback_map", None)
     if room.get("status") != "finished":
         public.pop("target", None)
     for player in public.get("players", {}).values():
+        player.pop("account_id", None)
         player.pop("sid", None)
         player.pop("token", None)
         player.setdefault("connection_status", "connected" if player.get("connected", False) else "disconnected")
@@ -155,6 +159,8 @@ async def connect(sid, environ):
             user = await account_service.get_user(session_token)
             if user:
                 sid_to_user[sid] = user["user_id"]
+                sid_profiles[sid] = user
+                await sio.enter_room(sid, f"account:{user['user_id']}")
         except AccountUnavailableError:
             pass
     print(f"Client connected: {sid}")
@@ -176,6 +182,7 @@ async def disconnect(sid):
             
         sid_to_room.pop(sid, None)
     sid_to_user.pop(sid, None)
+    sid_profiles.pop(sid, None)
     print(f"Client disconnected: {sid}")
 
 
@@ -248,7 +255,7 @@ async def init_room(sid, data):
             await send_hint_history(existing, sid)
         else:
             # Create a brand new room
-            room = await multiplayer_service.create_room(room_id, config)
+            room = await multiplayer_service.create_room(room_id, config, sid_to_user.get(sid))
             if "error" in room:
                 await sio.emit('error', {'message': room['error']}, to=sid)
                 return
@@ -305,7 +312,13 @@ async def setup_player(sid, data):
         if sid_to_room.get(sid) != room_id:
             await sio.emit('error', {'message': 'Join the room before setup'}, to=sid)
             return
-        room = await multiplayer_service.register_player(room_id, sid, player_info)
+        profile = sid_profiles.get(sid)
+        if profile:
+            player_info = {**player_info, "username": profile["username"],
+                           "avatar": profile.get("avatar_url") or player_info.get("avatar", "")}
+        room = await multiplayer_service.register_player(
+            room_id, sid, player_info, sid_to_user.get(sid), data.get("challenge_id")
+        )
         if room and "error" in room:
             await sio.emit('error', {'message': room['error']}, to=sid)
         elif room:

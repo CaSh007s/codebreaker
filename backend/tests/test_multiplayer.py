@@ -155,3 +155,97 @@ async def test_invalid_guesses_and_hints_do_not_corrupt_room(match):
         assert "sid" not in public["players"]["player-0"]
         assert "token" not in public["players"]["player-0"]
     assert "target" in room
+
+
+@pytest.mark.asyncio
+async def test_friend_challenge_lifecycle_and_racing_accepts(match):
+    service, room_id = match
+    host = str(uuid.uuid4())
+    await service.redis_client.delete(service._get_room_key(room_id))
+    await service.create_room(room_id, {"level": 4, "mode": "standard"}, host)
+
+    def info(pid):
+        return {"player_id": pid, "username": pid, "token": "session-token-for-" + pid}
+
+    await service.register_player(room_id, "host-sid", info("Host"), host)
+    friends = [{"user_id": host, "username": "Host", "status": "accepted"}]
+    invites = await asyncio.gather(*(service.issue_challenge(room_id, host, "A") for _ in range(2)), return_exceptions=True)
+    invite_a, = [result for result in invites if isinstance(result, dict)]
+    assert sum(isinstance(result, ValueError) for result in invites) == 1
+    assert 299 <= await service.redis_client.ttl(service.challenge_key(host, "A")) <= 300
+    assert (await service.challenge_notifications("A", friends))[0]["notification_id"] == invite_a["challenge_id"]
+    assert "error" in await service.register_player(room_id, "wrong", info("C"), "C", invite_a["challenge_id"])
+    invite_b = await service.issue_challenge(room_id, host, "B")
+    with pytest.raises(ValueError):
+        await service.issue_challenge(room_id, "A", "C")
+    result = await asyncio.gather(*(
+        service.register_player(room_id, peer, info(peer), peer, invite["challenge_id"])
+        for peer, invite in [("A", invite_a), ("B", invite_b)]
+    ))
+    assert sum("error" not in room for room in result) == 1
+    with pytest.raises(ValueError, match="full"):
+        await service.issue_challenge(room_id, host, "C")
+    assert not await service.challenge_notifications("A", friends)
+    winner = "B" if "error" in result[0] else "A"
+    await service.abandon_room(room_id, winner)
+    assert not await service.challenge_notifications(winner, friends)
+    old = await service.issue_challenge(room_id, host, "C")
+    key = service.challenge_key(host, "C")
+    await service.redis_client.pexpire(key, 1)
+    await asyncio.sleep(0.02)
+    assert not await service.challenge_notifications("C", friends)
+    fresh = await service.issue_challenge(room_id, host, "C")
+    assert old["challenge_id"] != fresh["challenge_id"]
+    assert "error" in await service.register_player(room_id, "C", info("C"), "C", old["challenge_id"])
+    shared, challenge = await asyncio.gather(
+        service.register_player(room_id, "guest", info("Guest")),
+        service.register_player(room_id, "C", info("C"), "C", fresh["challenge_id"]),
+    )
+    assert ("error" in shared) != ("error" in challenge)
+    assert not any(p["is_ready"] for p in (await service.get_room(room_id))["players"].values())
+    await service.redis_client.delete(*(service.challenge_key(host, peer) for peer in "ABC"))
+
+
+@pytest.mark.asyncio
+async def test_challenge_delivery_and_offline_inbox(monkeypatch, match):
+    from httpx import ASGITransport, AsyncClient
+    from app import main
+
+    service, room_id = match
+    sender, recipient = str(uuid.uuid4()), str(uuid.uuid4())
+    await service.redis_client.delete(service._get_room_key(room_id))
+    await service.create_room(room_id, {"level": 4, "mode": "standard"}, sender)
+    await service.register_player(room_id, "sid", {"player_id": "host", "username": "Host",
+                                                  "token": "host-session-token"}, sender)
+
+    async def user(token):
+        return {"user_id": token, "username": "Host"} if token in (sender, recipient) else None
+
+    async def friends(user_id):
+        return [{"user_id": sender if user_id == recipient else recipient, "username": "Friend", "status": "accepted"}]
+
+    monkeypatch.setattr(main, "multiplayer_service", service)
+    monkeypatch.setattr(main.account_service, "get_user", user)
+    monkeypatch.setattr(main.account_service, "assert_friends", AsyncMock())
+    monkeypatch.setattr(main.account_service, "list_friends", friends)
+    monkeypatch.setattr(main.account_service, "list_notifications", AsyncMock(return_value=[]))
+    push, realtime = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(main.account_service, "send_push", push)
+    monkeypatch.setattr(main.sio, "emit", realtime)
+
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        url = f"/social/friends/{recipient}/challenge"
+        assert (await client.post(url, json={"room_id": room_id})).status_code == 401
+        client.cookies.set("codebreaker_session", sender)
+        response = await client.post(url, json={"room_id": room_id})
+        assert response.status_code == 200
+        challenge = response.json()
+        assert (await client.get("/social/challenges/cooldowns")).json()[recipient] == challenge["expires_at"]
+        push.assert_awaited_once()
+        assert push.await_args.args[0] == recipient
+        assert push.await_args.args[-1] == challenge
+        realtime.assert_any_await("challenges_changed", to=f"account:{recipient}")
+        assert (await client.post(url, json={"room_id": room_id})).status_code != 200
+        client.cookies.set("codebreaker_session", recipient)
+        assert (await client.get("/social/notifications")).json()[0]["payload"] == challenge
+    await service.redis_client.delete(service.challenge_key(sender, recipient))

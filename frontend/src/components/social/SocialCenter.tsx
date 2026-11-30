@@ -1,9 +1,10 @@
 "use client";
 
+import { io } from "socket.io-client";
 import { Bell, Check, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, AccountUser, formatAccountIdentity, formatFriendIdentity, FriendRecord, NotificationRecord } from "@/lib/api";
+import { API_BASE_URL, api, AccountUser, formatAccountIdentity, formatFriendIdentity, FriendRecord, NotificationRecord } from "@/lib/api";
 
 export function NotificationCenter() {
   const router = useRouter();
@@ -41,6 +42,21 @@ export function NotificationCenter() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!signedIn || api.isLocalAccount()) return;
+    const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL, { withCredentials: true, transports: ["websocket", "polling"], tryAllTransports: true });
+    socket.on("challenges_changed", () => window.dispatchEvent(new Event("codebreaker-social-changed")));
+    socket.on("connect", () => void refresh());
+    return () => { socket.disconnect(); };
+  }, [signedIn]);
+
+  useEffect(() => {
+    const expiries = notifications.filter(n => n.kind === "game_invite").map(n => Date.parse(n.payload.expires_at)).filter(Number.isFinite);
+    if (!expiries.length) return;
+    const timer = window.setTimeout(() => setNotifications(items => items.filter(n => n.kind !== "game_invite" || Date.parse(n.payload.expires_at) > Date.now())), Math.max(0, Math.min(...expiries) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [notifications]);
+
   const unread = notifications.filter((notification) => !notification.read).length;
   if (!signedIn) return null;
 
@@ -69,12 +85,17 @@ export function NotificationCenter() {
                 type="button"
                 key={notification.notification_id}
                 onClick={() => {
+                  if (notification.kind === "game_invite") {
+                    setOpen(false);
+                    if (Date.parse(notification.payload.expires_at) > Date.now()) {
+                      router.push(`/multiplayer/${encodeURIComponent(notification.payload.room_id)}?challenge=${encodeURIComponent(notification.notification_id)}`);
+                    }
+                    return;
+                  }
                  if (!notification.read) {
                     void api.markNotificationRead(notification.notification_id);
                     setNotifications((items) => items.map((item) => item.notification_id === notification.notification_id ? { ...item, read: true } : item));
                    }
-                   const roomId = notification.payload.room_id;
-                   if (roomId) router.push(`/multiplayer/${roomId}?mode=standard&level=${notification.payload.level || "4"}&repeats=${notification.payload.repeats || "false"}&direct=true`);
                    const identity = notification.payload.identity;
                     if (identity && (notification.kind === "friend_request" || notification.kind === "friend_accepted")) {
                       setOpen(false);
@@ -159,8 +180,7 @@ export function FriendsCenter({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       const roomId = crypto.randomUUID().slice(0, 8);
-      await api.challengeFriend(friend.user_id, roomId);
-      router.push(`/multiplayer/${roomId}?mode=standard&level=4&repeats=false&direct=true`);
+      router.push(`/multiplayer/${roomId}?mode=standard&level=4&repeats=false&friend=${encodeURIComponent(friend.user_id)}`);
     } catch (requestError) {
       setError((requestError as Error).message);
     } finally {

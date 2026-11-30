@@ -1,4 +1,4 @@
-const VERSION = "codebreaker-pwa-v3";
+const VERSION = "codebreaker-pwa-v4";
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -33,13 +33,14 @@ self.addEventListener("push", (event) => {
   } catch {
     // Keep a useful notification even when a provider sends malformed data.
   }
+  if (payload.data.expires_at && Date.parse(payload.data.expires_at) <= Date.now()) return;
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/app-icon-192.png",
       badge: "/app-icon-192.png",
       data: payload.data,
-      tag: "codebreaker-social",
+      tag: payload.data.challenge_id || "codebreaker-social",
     }),
   );
 });
@@ -47,6 +48,10 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    const data = event.notification.data || {};
+    if (data.challenge_id && Date.parse(data.expires_at) > Date.now()) {
+      return clients.openWindow(`/multiplayer/${encodeURIComponent(data.room_id)}?challenge=${encodeURIComponent(data.challenge_id)}`);
+    }
     const existing = clientList.find((client) => "focus" in client);
     if (existing) return existing.focus();
     return clients.openWindow("/");
@@ -58,7 +63,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/socket.io")) return;
 
-  if (url.pathname.startsWith("/game/") || url.pathname === "/leaderboard" || url.pathname === "/wakeup") return;
+  if (url.pathname.startsWith("/auth/") || url.pathname.startsWith("/social/") || url.pathname.startsWith("/game/") || url.pathname === "/leaderboard" || url.pathname === "/wakeup") return;
 
   if (request.mode === "navigate") {
     event.respondWith(

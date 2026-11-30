@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -607,25 +608,7 @@ class AccountService:
             "records": {"games_played": 0, "wins": 0, "losses": 0, "best_score": 0},
         }
 
-    async def challenge_friend(self, user_id: str, other_user_id: str, room_id: str) -> None:
-        pool = self._require_storage()
-        user_a, user_b = self._ordered_users(user_id, other_user_id)
-        friendship = await pool.fetchval(
-            "SELECT status FROM cb_friendships WHERE user_a = $1 AND user_b = $2",
-            user_a, user_b,
-        )
-        if friendship != "accepted":
-            raise ValueError("You must be friends before starting a direct game")
-        sender = await pool.fetchrow("SELECT username, discriminator FROM cb_users WHERE id = $1", user_id)
-        await self.create_notification(
-            other_user_id,
-            "game_invite",
-            "Direct game invite",
-            f"{sender['username']}#{sender['discriminator']} opened a direct game with you.",
-            {"room_id": room_id, "mode": "standard", "level": "4", "repeats": "false"},
-        )
-
-    async def _assert_friends(self, user_id: str, other_user_id: str) -> None:
+    async def assert_friends(self, user_id: str, other_user_id: str) -> None:
         if user_id == other_user_id:
             raise ValueError("You cannot message yourself")
         pool = self._require_storage()
@@ -634,11 +617,11 @@ class AccountService:
         if friendship == "blocked":
             raise ValueError("MESSAGING_BLOCKED // OPERATIVE_UNAVAILABLE")
         if friendship != "accepted":
-            raise ValueError("You must be friends before sending direct messages")
+            raise ValueError("You must be friends for this action")
 
     async def list_direct_messages(self, user_id: str, other_user_id: str, limit: int = 100) -> list[dict[str, Any]]:
         pool = self._require_storage()
-        await self._assert_friends(user_id, other_user_id)
+        await self.assert_friends(user_id, other_user_id)
         rows = await pool.fetch(
             """
             SELECT m.id, m.sender_id, u.username AS sender_username, m.body, m.created_at, m.read_at
@@ -652,7 +635,7 @@ class AccountService:
 
     async def send_direct_message(self, user_id: str, other_user_id: str, body: str) -> dict[str, Any]:
         pool = self._require_storage()
-        await self._assert_friends(user_id, other_user_id)
+        await self.assert_friends(user_id, other_user_id)
         body = body.strip()
         if not body or len(body) > 2000:
             raise ValueError("Message must contain 1 to 2000 characters")
@@ -847,11 +830,11 @@ class AccountService:
         pool = self._require_storage()
         await self.ensure_pending_friend_notifications(user_id)
         rows = await pool.fetch(
-            "SELECT id, kind, title, body, payload, read_at, created_at FROM cb_notifications WHERE recipient_id = $1 ORDER BY created_at DESC LIMIT $2",
+            "SELECT id, kind, title, body, payload, read_at, created_at FROM cb_notifications WHERE recipient_id = $1 AND kind <> 'game_invite' ORDER BY created_at DESC LIMIT $2",
             user_id, min(limit, 100),
         )
         return [
-            {"notification_id": row["id"], "kind": row["kind"], "title": row["title"], "body": row["body"], "payload": row["payload"], "read": row["read_at"] is not None, "created_at": row["created_at"].isoformat()}
+            {"notification_id": row["id"], "kind": row["kind"], "title": row["title"], "body": row["body"], "payload": json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"], "read": row["read_at"] is not None, "created_at": row["created_at"].isoformat()}
             for row in rows
         ]
 
@@ -878,7 +861,10 @@ class AccountService:
         subscriptions = await pool.fetch("SELECT endpoint, p256dh, auth FROM cb_push_subscriptions WHERE user_id = $1", user_id)
         for subscription in subscriptions:
             try:
-                webpush(
+                await asyncio.to_thread(
+                    webpush,
+                    timeout=5,
+                    ttl=300 if "challenge_id" in data else 0,
                     subscription_info={"endpoint": subscription["endpoint"], "keys": {"p256dh": subscription["p256dh"], "auth": subscription["auth"]}},
                     data=json.dumps({"title": title, "body": body, "data": data}),
                     vapid_private_key=vapid_private_key,

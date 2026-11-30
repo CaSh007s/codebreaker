@@ -33,6 +33,7 @@ export default function EntryPage() {
       setError("CALLSIGN_MUST_BE_AT_LEAST_2_CHARACTERS");
       return;
     }
+    localStorage.setItem("codebreaker_guest_name", normalized);
     setUsername(normalized);
     sessionStorage.setItem("codebreaker_entry_access", "guest");
     router.push("/play");

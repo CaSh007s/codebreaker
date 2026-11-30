@@ -50,9 +50,9 @@ class ProfileResponse(AccountResponse):
 
 class ChallengeResponse(BaseModel):
     room_id: str
-    mode: str = "standard"
-    level: int = 4
-    repeats: bool = False
+    expires_at: str
+    challenge_id: str
+
 
 
 class ChallengeRequest(BaseModel):

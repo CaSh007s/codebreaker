@@ -14,6 +14,8 @@ import {
 } from "@/components/game/SharedGameUI";
 import ChatPanel from "@/components/game/ChatPanel";
 import { useChatStore } from "@/store/useChatStore";
+import { useQuery } from "@tanstack/react-query";
+import FriendChallenges from "@/components/social/FriendChallenges";
 import { api } from "@/lib/api";
 import { avatarUrl } from "@/lib/avatar";
 
@@ -43,6 +45,7 @@ interface Hint {
 
 interface RoomData {
   room_id: string;
+  host_id?: string;
   players: Record<string, Player>;
   config: {
     mode: string;
@@ -61,6 +64,10 @@ interface RoomData {
 
 export default function MultiplayerRoom() {
   const { roomId } = useParams() as { roomId: string };
+  return <Room key={roomId} roomId={roomId} />;
+}
+
+function Room({ roomId }: { roomId: string }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const {
@@ -93,7 +100,9 @@ export default function MultiplayerRoom() {
   const mode = searchParams.get("mode") || "standard";
   const level = parseInt(searchParams.get("level") || "4"); // Default mission length is 4
   const repeats = searchParams.get("repeats") === "true";
-  const direct = searchParams.get("direct") === "true";
+  const challengeId = searchParams.get("challenge");
+  const account = useQuery({ queryKey: ["room-account", roomId], queryFn: api.getCurrentAccount, retry: false });
+  const user = account.data?.user;
 
   useEffect(() => {
     const active = view === "game" && roomData?.status !== "finished";
@@ -115,7 +124,8 @@ export default function MultiplayerRoom() {
     // Try to recover codename/avatar
     const savedCodename = sessionStorage.getItem(`cb_codename_${roomId}`);
     const savedAvatar = sessionStorage.getItem(`cb_avatar_${roomId}`);
-    const rememberedCodename = localStorage.getItem("codebreaker_operative")?.trim() || "";
+    const rememberedCodename = localStorage.getItem("codebreaker_guest_name") ||
+      (sessionStorage.getItem("codebreaker_entry_access") === "guest" ? localStorage.getItem("codebreaker_operative")?.trim() : "");
     const suggestedCodename = savedCodename || rememberedCodename;
     const savedAvatarSeed = savedAvatar?.match(/seed=([^&]+)/)?.[1];
     const suggestedAvatarSeed = savedAvatarSeed || (suggestedCodename ? `${suggestedCodename}-${crypto.randomUUID()}` : "");
@@ -146,7 +156,7 @@ export default function MultiplayerRoom() {
         avatar: savedAvatar || "",
       };
 
-      if (searchParams.has("mode")) {
+      if (searchParams.has("mode") && !challengeId) {
         emitEvent("init_room", {
           room_id: roomId,
           config: { mode, level, allow_repeats: repeats },
@@ -166,6 +176,7 @@ export default function MultiplayerRoom() {
     mode,
     level,
     repeats,
+    challengeId,
     searchParams,
     emitEvent,
     playerId,
@@ -188,13 +199,18 @@ export default function MultiplayerRoom() {
           if (data.status === "playing" || data.status === "finished") {
             setView("game");
           } else if (data.status === "waiting") {
+            if (challengeId) {
+              if (api.isLocalAccount()) void api.markNotificationRead(challengeId);
+              window.history.replaceState(null, "", `/multiplayer/${encodeURIComponent(roomId)}`);
+              window.dispatchEvent(new Event("codebreaker-social-changed"));
+            }
             setView("lobby");
           }
         }
 
       });
     }
-  }, [lastRoomData, roomId, playerId]);
+  }, [lastRoomData, roomId, playerId, challengeId]);
 
   // Sync Ready Status after refresh
   useEffect(() => {
@@ -219,7 +235,7 @@ export default function MultiplayerRoom() {
       if (msg === "Room is full") {
         router.push("/multiplayer/full");
       } else if (msg === "Room not found") {
-        router.push("/multiplayer");
+        router.replace("/multiplayer?configure=true");
       } else if (msg) {
         requestAnimationFrame(() => {
           setError(msg || "AN_ERROR_OCCURRED");
@@ -253,36 +269,29 @@ export default function MultiplayerRoom() {
         avatar: finalAvatar,
       },
     });
-    if (direct) {
-      window.setTimeout(() => emitEvent("toggle_ready", { room_id: roomId, is_ready: true }), 50);
-    }
     setError("");
   };
 
   useEffect(() => {
-    if (!direct || !isConnected || !roomData || roomData.status !== "waiting" || !playerId || roomData.players[playerId]?.username) return;
-    let active = true;
-    void api.getCurrentAccount().then((account) => {
-      if (!active || !account) {
-        if (active) setError("DIRECT_GAME_REQUIRES_SIGNED_IN_ACCOUNT");
-        return;
-      }
-      const directUsername = account.user.username;
-      const directAvatar = account.user.avatar_url || getAvatarUrl(directUsername);
-      setUsername(directUsername);
-      setAvatarSeed(directAvatar);
-      sessionStorage.setItem(`cb_codename_${roomId}`, directUsername);
-      sessionStorage.setItem(`cb_avatar_${roomId}`, directAvatar);
-      emitEvent("setup_player", {
-        room_id: roomId,
-        player_info: { player_id: playerId, token: getSessionToken(), username: directUsername, avatar: directAvatar },
-      });
-      window.setTimeout(() => emitEvent("toggle_ready", { room_id: roomId, is_ready: true }), 50);
-    }).catch((requestError) => {
-      if (active) setError((requestError as Error).message);
+    if (!user || !isConnected || roomData?.status !== "waiting" || !playerId || roomData.players[playerId]) return;
+    const avatar = user.avatar_url || getAvatarUrl(user.username);
+    const localChallenge = challengeId && api.isLocalAccount();
+    if (localChallenge && !api.hasLocalChallenge(challengeId, roomId)) {
+      return;
+    }
+    sessionStorage.setItem(`cb_codename_${roomId}`, user.username);
+    sessionStorage.setItem(`cb_avatar_${roomId}`, avatar);
+    emitEvent("setup_player", {
+      room_id: roomId,
+      challenge_id: localChallenge ? undefined : challengeId,
+      player_info: { player_id: playerId, token: getSessionToken(), username: user.username, avatar },
     });
-    return () => { active = false; };
-  }, [direct, isConnected, roomData, playerId, roomId, emitEvent]);
+  }, [user, challengeId, isConnected, roomData, playerId, roomId, emitEvent]);
+
+  const localInviteExpired = challengeId && user && api.isLocalAccount() && !api.hasLocalChallenge(challengeId, roomId);
+  let entryMessage = "Joining waiting room…";
+  if (challengeId && !account.isPending && !user) entryMessage = "Sign in to accept this challenge.";
+  if (localInviteExpired) entryMessage = "Challenge has expired.";
 
   const toggleReady = () => {
     const nextReady = !isReady;
@@ -351,7 +360,8 @@ export default function MultiplayerRoom() {
       </AnimatePresence>
 
       <AnimatePresence mode="wait">
-        {view === "setup" && (
+        {view === "setup" && (user || challengeId || account.isPending) && <p role="status" className="my-auto">{error || entryMessage}</p>}
+        {view === "setup" && !user && !challengeId && !account.isPending && (
           <motion.div
             key="setup"
             initial={{ opacity: 0, y: 20 }}
@@ -389,6 +399,9 @@ export default function MultiplayerRoom() {
               copied={copied}
               myPlayerId={playerId}
             />
+            {user && searchParams.has("mode") && <button className="my-2 text-xs underline" onClick={() => router.push("/multiplayer?configure=true")}>Configure a new room</button>}
+            {user && (roomData?.host_id === user.user_id || (api.isLocalAccount() && searchParams.has("mode"))) &&
+              <FriendChallenges roomId={roomId} initialFriend={searchParams.get("friend")} locked={!isConnected || Object.keys(roomData?.players || {}).length >= 2} />}
           </motion.div>
         )}
 
@@ -664,7 +677,7 @@ export default function MultiplayerRoom() {
 
       <ChatPanel
         player_id={playerId}
-        username={username}
+        username={user?.username || username}
         onSendMessage={sendMessage}
         onSendEmoji={sendEmoji}
       />

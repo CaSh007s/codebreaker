@@ -384,11 +384,23 @@ export function sendLocalFriendRequest(identity: string): FriendRecord {
   return friendRecord(friendship, user.user_id) as FriendRecord;
 }
 
-export function challengeLocalFriend(otherUserId: string, roomId: string): void {
+export function localChallengeCooldowns(): Record<string, string> {
   const user = requireLocalUser();
-  const friendship = readFriendships().find((item) => item.status === "accepted" && ((item.userA === user.user_id && item.userB === otherUserId) || (item.userA === otherUserId && item.userB === user.user_id)));
-  if (!friendship) throw new Error("You must be friends before starting a direct game");
-  addLocalNotification(otherUserId, "game_invite", "Direct game invite", `${user.username}#${user.discriminator} opened a direct game with you.`, { room_id: roomId, mode: "standard", level: "4", repeats: "false" });
+  return Object.fromEntries(read<(NotificationRecord & {recipient_id: string})[]>(NOTIFICATIONS_KEY, [])
+    .filter(n => n.kind === "game_invite" && n.payload.sender_id === user.user_id && Date.parse(n.payload.expires_at) > Date.now())
+    .map(n => [n.recipient_id, n.payload.expires_at]));
+}
+
+export async function challengeLocalFriend(otherUserId: string, roomId: string) {
+  return navigator.locks.request("codebreaker-friend-challenge", () => {
+    if (localChallengeCooldowns()[otherUserId]) throw new Error("Friend already invited");
+    const user = requireLocalUser();
+    const friendship = readFriendships().find((item) => item.status === "accepted" && ((item.userA === user.user_id && item.userB === otherUserId) || (item.userA === otherUserId && item.userB === user.user_id)));
+    if (!friendship) throw new Error("You must be friends before starting a direct game");
+    const expires_at = new Date(Date.now() + 300_000).toISOString();
+    addLocalNotification(otherUserId, "game_invite", "Direct game invite", `${user.username}#${user.discriminator} opened a direct game with you.`, { room_id: roomId, sender_id: user.user_id, expires_at });
+    return { expires_at };
+  });
 }
 
 export function getLocalDirectMessages(otherUserId: string): LocalDirectMessage[] {
@@ -480,7 +492,7 @@ export function unblockLocalUser(otherUserId: string): void {
 export function getLocalNotifications(): NotificationRecord[] {
   const user = requireLocalUser();
   return read<(NotificationRecord & { recipient_id: string })[]>(NOTIFICATIONS_KEY, [])
-    .filter((notification) => notification.recipient_id === user.user_id)
+    .filter((notification) => notification.recipient_id === user.user_id && (notification.kind !== "game_invite" || (!notification.read && Date.parse(notification.payload.expires_at) > Date.now())))
     .map((notification): NotificationRecord => ({
       notification_id: notification.notification_id,
       kind: notification.kind,

@@ -18,6 +18,7 @@ import {
   sendLocalDirectMessage,
   unblockLocalUser,
   challengeLocalFriend,
+  localChallengeCooldowns,
   getLocalProfile,
   isLocalFallbackEnabled,
   updateLocalAvatar,
@@ -242,12 +243,22 @@ export const api = {
     }
   },
 
-  async challengeFriend(userId: string, roomId: string): Promise<void> {
+  isLocalAccount: () => isLocalFallbackEnabled() && hasLocalSession(),
+
+  hasLocalChallenge(id: string, room: string) {
+    return getLocalNotifications().some(n => n.notification_id === id && n.payload.room_id === room && Date.parse(n.payload.expires_at) > Date.now());
+  },
+
+  async challengeCooldowns(): Promise<Record<string, string>> {
+    if (api.isLocalAccount()) return localChallengeCooldowns();
+    return socialRequest("/social/challenges/cooldowns");
+  },
+
+  async challengeFriend(userId: string, roomId: string): Promise<{expires_at: string}> {
     if (isLocalFallbackEnabled() && hasLocalSession()) {
-      challengeLocalFriend(userId, roomId);
-      return;
+      return challengeLocalFriend(userId, roomId);
     }
-    await socialRequest<void>(`/social/friends/${encodeURIComponent(userId)}/challenge`, {
+    return socialRequest(`/social/friends/${encodeURIComponent(userId)}/challenge`, {
       method: "POST",
       body: JSON.stringify({ room_id: roomId }),
     }, "OPERATIVE_OFFLINE // DIRECT_GAMES_REQUIRE_ONLINE_UPLINK");
