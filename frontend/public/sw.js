@@ -1,4 +1,4 @@
-const VERSION = "codebreaker-pwa-v4";
+const VERSION = "codebreaker-pwa-v5";
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -65,6 +65,9 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.startsWith("/auth/") || url.pathname.startsWith("/social/") || url.pathname.startsWith("/game/") || url.pathname === "/leaderboard" || url.pathname === "/wakeup") return;
 
+  // Next.js route payloads belong to the deployment that generated them.
+  if (request.headers.has("RSC") || url.searchParams.has("_rsc")) return;
+
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
@@ -74,7 +77,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/") || offlineResponse())),
+        .catch(() => caches.match(request).then((cached) => cached || (url.pathname.startsWith("/multiplayer/") ? offlineResponse() : caches.match("/").then(shell => shell || offlineResponse())))),
     );
     return;
   }

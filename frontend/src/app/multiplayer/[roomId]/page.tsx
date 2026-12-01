@@ -84,7 +84,7 @@ function Room({ roomId }: { roomId: string }) {
 
   const { toggleOpen, unreadCount } = useChatStore();
 
-  const [view, setView] = useState<"setup" | "lobby" | "game" | "full">(
+  const [view, setView] = useState<"setup" | "lobby" | "game">(
     "setup",
   );
   const [username, setUsername] = useState("");
@@ -164,11 +164,15 @@ function Room({ roomId }: { roomId: string }) {
         emitEvent("init_room", {
           room_id: roomId,
           config: { mode, level, allow_repeats: repeats },
+          join_as_account: !api.isLocalAccount(),
+          challenge_id: challengeId,
           player_info: playerInfo, // Send player info too in case we are re-initializing
         });
       } else {
         emitEvent("join_room", {
           room_id: roomId,
+          join_as_account: !api.isLocalAccount(),
+          challenge_id: challengeId,
           player_info: playerInfo,
         });
       }
@@ -238,9 +242,7 @@ function Room({ roomId }: { roomId: string }) {
 
       if (msg === "Room is full") {
         router.push("/multiplayer/full");
-      } else if (msg === "Room not found") {
-        router.replace("/multiplayer");
-      } else if (msg) {
+      } else if (msg && msg !== "Room not found") {
         requestAnimationFrame(() => {
           setError(msg || "AN_ERROR_OCCURRED");
           setIsSubmitting(false); // Reset submitting on error
@@ -337,6 +339,21 @@ function Room({ roomId }: { roomId: string }) {
       revealed_indices: hintsRevealed.map((h) => h.position),
     });
   };
+
+  if (lastError?.message === "Room not found") {
+    return (
+      <main className="relative grid min-h-dvh place-items-center bg-[#0a0a0b] px-5 py-24 text-center text-slate-100 sm:px-10">
+        <BinaryBackground />
+        <section aria-labelledby="room-unavailable" className="relative w-full max-w-sm space-y-6">
+          <div role="status" className="space-y-3">
+            <h1 id="room-unavailable" className="font-serif text-3xl font-bold uppercase tracking-wide text-[#cf6679] sm:text-4xl">Room unavailable</h1>
+            <p className="font-mono text-sm leading-relaxed text-slate-300">Ask the host for a fresh room link to join their game.</p>
+          </div>
+          <Link href="/play" className="flex min-h-12 w-full items-center justify-center rounded-lg border border-[#3a3a3c] bg-white/5 px-4 font-mono text-xs font-bold uppercase tracking-widest text-slate-300 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#538d4e]">Return to base</Link>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main

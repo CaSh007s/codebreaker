@@ -2,6 +2,7 @@ import socketio
 import os
 from copy import deepcopy
 from functools import wraps
+from urllib.parse import quote
 from redis.exceptions import RedisError
 from datetime import datetime, timezone
 from dotenv import load_dotenv
@@ -169,12 +170,7 @@ async def connect(sid, environ):
 async def disconnect(sid):
     room_id = sid_to_room.get(sid)
     if room_id:
-        current_room = await multiplayer_service.get_room(room_id)
-        room = await (
-            multiplayer_service.abandon_room(room_id, sid)
-            if current_room and current_room.get("status") == "waiting"
-            else multiplayer_service.leave_room(room_id, sid)
-        )
+        room = await multiplayer_service.leave_room(room_id, sid, release_waiting_guest=True)
         if room:
             username = _get_player_username(room, sid)
             await emit_system_message(room_id, f"{username} lost connection")
@@ -220,6 +216,34 @@ async def direct_message(sid, data):
             await sio.emit("direct_message", {**payload, "read": False}, to=recipient_sid)
     return {"ok": True, "message": message}
 
+def account_player_info(profile, info):
+    avatar = profile.get("avatar_url") or info.get("avatar") or (
+        f"https://api.dicebear.com/9.x/pixel-art/svg?seed={quote(profile['username'])}"
+    )
+    return {**info, "username": profile["username"], "avatar": avatar}
+
+
+async def enter_authenticated_lobby(sid, data, room):
+    """Register the socket's authenticated player on the initial room request."""
+    profile = sid_profiles.get(sid)
+    info = data.get("player_info")
+    if (not profile or data.get("join_as_account") is not True or not info
+            or room["status"] != "waiting" or info["player_id"] in room["players"]):
+        return False
+    room_id = room["room_id"]
+    updated = await multiplayer_service.register_player(
+        room_id, sid, account_player_info(profile, info), profile["user_id"], data.get("challenge_id")
+    )
+    if not updated or "error" in updated:
+        await sio.emit("error", {"message": updated["error"] if updated else "Room not found"}, to=sid)
+        return True
+    await sio.enter_room(sid, room_id)
+    sid_to_room[sid] = room_id
+    await publish_room("room_update", await multiplayer_service.get_room(room_id) or updated)
+    await emit_system_message(room_id, f"{profile['username']} joined the uplink")
+    return True
+
+
 @game_event
 async def init_room(sid, data):
     room_id = data.get('room_id')
@@ -228,6 +252,8 @@ async def init_room(sid, data):
         # Check if room already exists — don't overwrite!
         existing = await multiplayer_service.get_room(room_id)
         if existing:
+            if await enter_authenticated_lobby(sid, data, existing):
+                return
             # Identity-based "Room Full" check
             player_info = data.get('player_info', {})
             player_id = player_info.get('player_id')
@@ -259,6 +285,8 @@ async def init_room(sid, data):
             if "error" in room:
                 await sio.emit('error', {'message': room['error']}, to=sid)
                 return
+            if await enter_authenticated_lobby(sid, data, room):
+                return
             await sio.enter_room(sid, room_id)
             sid_to_room[sid] = room_id
             await publish_room('room_update', room)
@@ -272,6 +300,8 @@ async def join_room(sid, data):
             await sio.emit('error', {'message': 'Room not found'}, to=sid)
             return
 
+        if await enter_authenticated_lobby(sid, data, room):
+            return
         # Identity-based "Room Full" check
         player_info = data.get('player_info', {})
         player_id = player_info.get('player_id')
@@ -314,8 +344,7 @@ async def setup_player(sid, data):
             return
         profile = sid_profiles.get(sid)
         if profile:
-            player_info = {**player_info, "username": profile["username"],
-                           "avatar": profile.get("avatar_url") or player_info.get("avatar", "")}
+            player_info = account_player_info(profile, player_info)
         room = await multiplayer_service.register_player(
             room_id, sid, player_info, sid_to_user.get(sid), data.get("challenge_id")
         )

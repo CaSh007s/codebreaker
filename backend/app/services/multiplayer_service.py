@@ -221,6 +221,8 @@ class MultiplayerService:
                 return {"error": "Challenge has expired or is unavailable"}
             room.setdefault("accepted_challenges", []).append(challenge_id)
 
+        if not room["players"] or (account_id and account_id == room.get("host_id")):
+            room["host_player_id"] = player_id
         room["players"][player_id] = {
             "account_id": account_id,
             "player_id": player_id,
@@ -238,12 +240,19 @@ class MultiplayerService:
         return room
 
     @room_transaction
-    async def leave_room(self, room_id: str, sid: str):
+    async def leave_room(self, room_id: str, sid: str, *, release_waiting_guest=False):
         room = await self.get_room(room_id)
         if room:
             # Find the player by SID
             player_id = next((pid for pid, p in room["players"].items() if p["sid"] == sid), None)
             if not player_id:
+                return None
+            if release_waiting_guest and room["status"] == "waiting" and player_id != room.get("host_player_id", next(iter(room["players"]))):
+                del room["players"][player_id]
+                if room["players"]:
+                    await self.save_room(room_id, room)
+                    return room
+                await self.redis_client.delete(self._get_room_key(room_id))
                 return None
             # A stale socket must never mark a newer connection as disconnected.
             room["players"][player_id]["connected"] = False
