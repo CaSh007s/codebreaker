@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSocket } from "@/hooks/useSocket";
 import {
@@ -101,6 +102,8 @@ function Room({ roomId }: { roomId: string }) {
   const level = parseInt(searchParams.get("level") || "4"); // Default mission length is 4
   const repeats = searchParams.get("repeats") === "true";
   const challengeId = searchParams.get("challenge");
+  const returnToRoom = `/multiplayer/${encodeURIComponent(roomId)}${challengeId ? `?challenge=${encodeURIComponent(challengeId)}` : ""}`;
+  const signInHref = `/?returnTo=${encodeURIComponent(returnToRoom)}`;
   const account = useQuery({ queryKey: ["room-account", roomId], queryFn: api.getCurrentAccount, retry: false });
   const user = account.data?.user;
 
@@ -291,7 +294,8 @@ function Room({ roomId }: { roomId: string }) {
 
   const localInviteExpired = challengeId && user && api.isLocalAccount() && !api.hasLocalChallenge(challengeId, roomId);
   let entryMessage = "Joining waiting room…";
-  if (challengeId && !account.isPending && !user) entryMessage = "Sign in to accept this challenge.";
+  if (challengeId && account.data === null) entryMessage = "Sign in to accept this challenge.";
+  if (challengeId && account.isError) entryMessage = "Could not check your sign-in. Reopen the invite to try again.";
   if (localInviteExpired) entryMessage = "Challenge has expired.";
 
   const toggleReady = () => {
@@ -361,7 +365,12 @@ function Room({ roomId }: { roomId: string }) {
       </AnimatePresence>
 
       <AnimatePresence mode="wait">
-        {view === "setup" && (user || challengeId || account.isPending) && <p role="status" className="my-auto">{error || entryMessage}</p>}
+        {view === "setup" && (user || challengeId || account.isPending) && (
+          <div className="z-10 my-auto space-y-4 text-center">
+            <p role="status">{error || entryMessage}</p>
+            {challengeId && account.data === null && <Link href={signInHref} className="inline-block p-3 text-[#9bdb68] underline">Sign in to join</Link>}
+          </div>
+        )}
         {view === "setup" && !user && !challengeId && !account.isPending && (
           <motion.div
             key="setup"
@@ -380,6 +389,9 @@ function Room({ roomId }: { roomId: string }) {
               getAvatarUrl={getAvatarUrl}
               disabled={!isConnected || !roomData || !playerId}
             />
+            {account.data === null && !searchParams.has("mode") && (
+              <Link href={signInHref} className="mt-3 block p-3 text-center text-xs text-[#9bdb68] underline">Sign in to join</Link>
+            )}
           </motion.div>
         )}
 

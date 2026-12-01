@@ -199,6 +199,7 @@ export const api = {
     let response: Response;
     try {
       response = await fetch(`${API_BASE_URL}/auth/me`, {
+        cache: "no-store",
         credentials: "include",
       });
     } catch {

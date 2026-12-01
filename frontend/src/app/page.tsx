@@ -1,8 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import LoadingOverlay from "@/components/ui/LoadingOverlay";
 import { api } from "@/lib/api";
 import { useGameStore } from "@/store/useGameStore";
@@ -20,12 +21,27 @@ function randomCallsign() {
 
 export default function EntryPage() {
   const router = useRouter();
+  const requestedRoom = useSearchParams().get("returnTo");
+  const returnTo = requestedRoom && /^\/multiplayer\/[A-Za-z0-9_-]{1,128}(?:\?challenge=[A-Za-z0-9_-]{1,128})?$/.test(requestedRoom)
+    ? requestedRoom
+    : null;
+  const destination = returnTo || "/play";
+  const { data: currentAccount, isPending } = useQuery({
+    queryKey: ["entry-account"], queryFn: api.getCurrentAccount, networkMode: "always", retry: false, gcTime: 0,
+  });
   const setUsername = useGameStore((state) => state.setUsername);
-  const [mode, setMode] = useState<"guest" | "login" | "register">("guest");
+  const [mode, setMode] = useState<"guest" | "login" | "register">(returnTo ? "login" : "guest");
   const [callsign, setCallsign] = useState(() => randomCallsign());
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!currentAccount) return;
+    setUsername(currentAccount.user.username);
+    sessionStorage.setItem("codebreaker_entry_access", "account");
+    router.replace(destination);
+  }, [currentAccount, destination, router, setUsername]);
 
   const enterGuest = () => {
     const normalized = callsign.trim().replace(/\s+/g, "_").toUpperCase();
@@ -49,13 +65,15 @@ export default function EntryPage() {
       setUsername(result.user.username);
       sessionStorage.setItem("codebreaker_entry_access", "account");
       window.dispatchEvent(new Event("codebreaker-auth-changed"));
-      router.push("/play");
+      router.replace(destination);
     } catch (requestError) {
       setError((requestError as Error).message);
     } finally {
       setBusy(false);
     }
   };
+
+  if (isPending || currentAccount) return <LoadingOverlay />;
 
   return (
     <main className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-[#0a0a0b] px-4 py-8 text-slate-100 selection:bg-[#538d4e]/30">

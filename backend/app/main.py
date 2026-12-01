@@ -44,6 +44,7 @@ from app.models.account import (
 from app.services.account_service import (
     AccountUnavailableError,
     InvalidCredentialsError,
+    SESSION_TTL_SECONDS,
     UsernameTakenError,
     account_service,
 )
@@ -116,7 +117,7 @@ def is_suspicious_score(entry: LeaderboardRequest) -> bool:
     return entry.score > round(ceiling * 1.1)
 
 
-def set_session_cookie(request: Request, response: Response, token: str) -> None:
+def set_session_cookie(request: Request, response: Response, token: str, *, max_age: int = SESSION_TTL_SECONDS) -> None:
     # Hosted frontends and APIs commonly use different HTTPS domains. A
     # cross-site cookie is required for the browser to keep that session.
     request_is_https = request.url.scheme == "https" or request.headers.get("origin", "").startswith("https://")
@@ -129,7 +130,7 @@ def set_session_cookie(request: Request, response: Response, token: str) -> None
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=60 * 60 * 24 * 30,
+        max_age=max_age,
         httponly=True,
         secure=secure,
         samesite=same_site,
@@ -220,7 +221,7 @@ async def logout_account(request: Request, response: Response):
         await account_service.delete_session(request.cookies.get(SESSION_COOKIE))
     except AccountUnavailableError:
         pass
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    set_session_cookie(request, response, "", max_age=0)
     response.status_code = 204
     return response
 
