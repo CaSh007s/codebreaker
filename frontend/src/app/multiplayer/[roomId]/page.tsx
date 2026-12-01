@@ -105,10 +105,11 @@ function Room({ roomId }: { roomId: string }) {
   const user = account.data?.user;
 
   useEffect(() => {
-    const active = view === "game" && roomData?.status !== "finished";
-    window.dispatchEvent(new CustomEvent("codebreaker-mission-state", { detail: { active } }));
+    const inGameView = view === "game";
+    const active = inGameView && roomData?.status !== "finished";
+    window.dispatchEvent(new CustomEvent("codebreaker-mission-state", { detail: { active, inGameView } }));
     return () => {
-      window.dispatchEvent(new CustomEvent("codebreaker-mission-state", { detail: { active: false } }));
+      window.dispatchEvent(new CustomEvent("codebreaker-mission-state", { detail: { active: false, inGameView: false } }));
     };
   }, [roomData?.status, view]);
 
@@ -235,7 +236,7 @@ function Room({ roomId }: { roomId: string }) {
       if (msg === "Room is full") {
         router.push("/multiplayer/full");
       } else if (msg === "Room not found") {
-        router.replace("/multiplayer?configure=true");
+        router.replace("/multiplayer");
       } else if (msg) {
         requestAnimationFrame(() => {
           setError(msg || "AN_ERROR_OCCURRED");
@@ -658,7 +659,7 @@ function Room({ roomId }: { roomId: string }) {
                         )}
                       </button>
                       <button
-                        onClick={() => router.push("/multiplayer")}
+                        onClick={() => router.push("/play")}
                         className="py-8 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.2em] transition-all active:scale-[0.98] text-slate-300 group"
                       >
                         <span className="group-hover:tracking-[0.3em] transition-all duration-300">

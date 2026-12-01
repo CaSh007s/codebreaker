@@ -2,24 +2,11 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { useState, useEffect } from "react";
-import { api } from "@/lib/api";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 
 export default function MultiplayerLanding() {
   const router = useRouter();
-  const configure = useSearchParams().has("configure");
-  const [checkingAccount, setCheckingAccount] = useState(!configure);
-  useEffect(() => {
-    let active = true;
-    if (configure) return;
-    void api.getCurrentAccount().then(account => {
-      if (!active) return;
-      if (account) router.replace(`/multiplayer/${uuidv4().slice(0, 8)}?mode=standard&level=3&repeats=false`);
-      else setCheckingAccount(false);
-    }).catch(() => { if (active) setCheckingAccount(false); });
-    return () => { active = false; };
-  }, [configure, router]);
   const [selectedLevel, setSelectedLevel] = useState(0);
   const [category, setCategory] = useState<"standard" | "overdrive">(
     "standard",
@@ -91,8 +78,6 @@ export default function MultiplayerLanding() {
       `/multiplayer/${roomId}?mode=${category}&level=${MISSION_LEVELS[category][selectedLevel].length}&repeats=${category === "overdrive" ? "true" : allowRepeats}`,
     );
   };
-
-  if (checkingAccount && !configure) return <main role="status">Opening multiplayer…</main>;
 
   return (
     <main className="relative flex h-dvh w-full flex-col bg-[#0a0a0b] text-slate-100 overflow-hidden selection:bg-[#538d4e]/30 p-6 sm:p-10">
@@ -253,7 +238,7 @@ export default function MultiplayerLanding() {
             <div className="min-w-0">
               <button
                 type="button"
-                onClick={() => router.push("/")}
+                onClick={() => router.push("/play")}
                 className="w-full min-h-14 py-4 bg-[#cf6679] hover:bg-[#b15668] text-white font-mono text-xs font-bold rounded-lg transition-all active:scale-95 shadow-[0_0_15px_rgba(207,102,121,0.2)]"
               >
                 BACK_TO_ROOT

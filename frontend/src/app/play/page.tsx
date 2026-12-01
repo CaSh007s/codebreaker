@@ -29,14 +29,21 @@ export default function Home() {
     } else if (gameStore.view === "landing") {
       gameStore.setMenuState("main");
     }
-    const frame = requestAnimationFrame(() => {
+    let active = true;
+    const frame = requestAnimationFrame(async () => {
       if (sessionStorage.getItem("codebreaker_entry_access")) {
         setEntryReady(true);
-      } else {
-        router.replace("/");
+        return;
       }
+      const account = await api.getCurrentAccount().catch(() => null);
+      if (!active) return;
+      if (account) setEntryReady(true);
+      else router.replace("/");
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
   }, [router, singleMode]);
 
   if (!entryReady) return null;

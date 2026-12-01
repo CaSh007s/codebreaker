@@ -13,6 +13,10 @@ test("account host and shared-link invitee enter the lobby and explicitly ready 
   const stamp = Date.now();
   await signIn(page.context(), `Host${stamp}`);
   await page.goto("/multiplayer");
+  await page.getByRole("button", { name: "OVERDRIVE", exact: true }).click();
+  await page.getByRole("button", { name: /MASTER/ }).click();
+  await page.getByRole("button", { name: "CREATE_ROOM" }).click();
+  await expect(page).toHaveURL(/mode=overdrive&level=6&repeats=true/);
   await expect(page.getByText("Uplink_Lobby")).toBeVisible();
   await expect(page.getByPlaceholder("GHOST_STALKER...")).toHaveCount(0);
   const link = new URL(page.url()).pathname;
@@ -35,6 +39,7 @@ test("account host and shared-link invitee enter the lobby and explicitly ready 
 test("shared links show editable setup for returning guests and empty setup for visitors", async ({ page, browser }) => {
   await signIn(page.context(), `Host${Date.now()}`);
   await page.goto("/multiplayer");
+  await page.getByRole("button", { name: "CREATE_ROOM" }).click();
   await expect(page.getByText("Uplink_Lobby")).toBeVisible();
   const link = new URL(page.url()).pathname;
   const guest = await browser.newContext();

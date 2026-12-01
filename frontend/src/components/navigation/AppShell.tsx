@@ -58,11 +58,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<AccountUser | null>(null);
   const [serviceOnline, setServiceOnline] = useState(true);
   const [multiplayerMissionActive, setMultiplayerMissionActive] = useState(false);
+  const [multiplayerGameView, setMultiplayerGameView] = useState(false);
 
   useEffect(() => {
     const updateMissionState = (event: Event) => {
-      const active = (event as CustomEvent<{ active?: boolean }>).detail?.active === true;
+      const detail = (event as CustomEvent<{ active: boolean; inGameView: boolean }>).detail;
+      const active = detail?.active === true;
       setMultiplayerMissionActive(active);
+      setMultiplayerGameView(detail?.inGameView === true);
       if (active) setMobileMenuOpen(false);
     };
     window.addEventListener("codebreaker-mission-state", updateMissionState);
@@ -135,8 +138,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const missionActive = (pathname === "/play" && singlePlayerMissionActive) || multiplayerMissionActive;
   const showAppNavigation = pathname !== "/" && !missionActive;
   const showMobileNavigation = showAppNavigation && Boolean(account);
-  const showMobileUtility = showMobileNavigation && pathname !== "/friends";
-  const showGlobalUtility = showAppNavigation && pathname !== "/friends";
+  const showOperativeSearch = showAppNavigation && !multiplayerGameView && pathname !== "/friends";
   const navigation = account ? [...PUBLIC_NAVIGATION, ...ACCOUNT_NAVIGATION] : PUBLIC_NAVIGATION;
   const mobileNavigation = [...PUBLIC_NAVIGATION, ACCOUNT_NAVIGATION[1]];
 
@@ -144,12 +146,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="app-shell min-h-dvh bg-[#080a08]">
       {showAppNavigation && sidebarOpen && <button type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-[140] hidden cursor-default lg:block" />}
       {showAppNavigation && <DesktopSidebar account={account} navigation={navigation} pathname={pathname} mode={mode} open={sidebarOpen} serviceOnline={serviceOnline} onExpand={() => setSidebarOpen(true)} onClose={() => setSidebarOpen(false)} onSignOut={() => void signOut()} />}
-      {showMobileUtility && <MobileSearchBar />}
+      {showOperativeSearch && showMobileNavigation && <MobileSearchBar />}
       {showMobileNavigation && <MobileDrawer account={account} navigation={navigation} mode={mode} open={mobileMenuOpen} serviceOnline={serviceOnline} onClose={() => setMobileMenuOpen(false)} onSignOut={() => void signOut()} />}
       {showMobileNavigation && <MobileBottomNavigation navigation={mobileNavigation} pathname={pathname} mode={mode} onMenu={() => setMobileMenuOpen(true)} />}
 
       <div className={`app-shell-content min-h-dvh transition-[padding] duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${showAppNavigation ? (sidebarOpen ? "lg:pl-64" : "lg:pl-[84px]") : ""}`}>
-        {showGlobalUtility && <DesktopUtilityBar />}
+        {showOperativeSearch && <DesktopUtilityBar />}
         {showAppNavigation && <div className="fixed right-4 top-3 z-[175] lg:right-6 lg:top-4"><NotificationCenter /></div>}
         {children}
       </div>

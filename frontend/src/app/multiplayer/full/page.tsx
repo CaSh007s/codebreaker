@@ -28,7 +28,7 @@ export default function RoomFull() {
           </button>
 
           <button
-            onClick={() => router.push("/")}
+            onClick={() => router.push("/play")}
             className="w-full py-3 bg-white/5 hover:bg-white/10 text-slate-300 font-mono text-xs font-bold rounded-lg border border-[#3a3a3c] transition-all active:scale-95 uppercase"
           >
             RETURN_TO_BASE
