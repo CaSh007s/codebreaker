@@ -27,6 +27,22 @@ import {
 
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:8000").replace(/\/$/, "");
 
+// Only the routing preference is readable by JavaScript. The session cookie is HttpOnly.
+function usesFirstPartySession(): boolean {
+  return typeof document !== "undefined" && document.cookie.split("; ").includes("cb_session_route=app");
+}
+
+function accountOrigin(): string {
+  return usesFirstPartySession() ? "" : API_BASE_URL;
+}
+
+export function sessionSocketOptions() {
+  if (usesFirstPartySession()) {
+    return { url: window.location.origin, options: { path: "/session-socket", addTrailingSlash: false, transports: ["polling"], withCredentials: true } };
+  }
+  return { url: process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL, options: { path: "/socket.io", transports: ["websocket", "polling"], tryAllTransports: true, withCredentials: true } };
+}
+
 export type GameStatus = "active" | "solved" | "failed" | "surrendered";
 export type GameMode = "classic" | "timer" | "limited";
 
@@ -148,7 +164,7 @@ export const api = {
   async updateUsername(username: string): Promise<AuthResponse> {
     if (isLocalFallbackEnabled() && hasLocalSession()) return updateLocalUsername(username);
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/profile`, {
+      const response = await fetch(`${accountOrigin()}/auth/profile`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -167,7 +183,7 @@ export const api = {
 
   async updateAvatar(avatarUrl: string): Promise<AuthResponse> {
     if (isLocalFallbackEnabled() && hasLocalSession()) return updateLocalAvatar(avatarUrl);
-    const response = await fetch(`${API_BASE_URL}/auth/profile`, {
+    const response = await fetch(`${accountOrigin()}/auth/profile`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -184,10 +200,11 @@ export const api = {
     const local = hasLocalSession();
     logoutLocal();
     try {
-      await fetch(`${API_BASE_URL}/auth/logout`, {
+      const response = await fetch(`${accountOrigin()}/auth/logout`, {
         method: "POST",
         credentials: "include",
       });
+      if (!response.ok) throw new Error("Could not sign out");
     } catch {
       if (!local) throw new Error("Could not sign out");
     }
@@ -198,7 +215,7 @@ export const api = {
     if (isLocalFallbackEnabled() && local) return local;
     let response: Response;
     try {
-      response = await fetch(`${API_BASE_URL}/auth/me`, {
+      response = await fetch(`${accountOrigin()}/auth/me`, {
         cache: "no-store",
         credentials: "include",
       });
@@ -469,7 +486,7 @@ async function authRequest(path: string, username: string, password: string): Pr
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -505,7 +522,7 @@ function localAuthRequest(path: string, username: string, password: string): Pro
 async function socialRequest<T>(path: string, options: RequestInit = {}, offlineMessage = "OPERATIVE_OFFLINE // SOCIAL_FEATURES_REQUIRE_ONLINE_UPLINK"): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${accountOrigin()}${path}`, {
       ...options,
       cache: options.cache || "no-store",
       credentials: "include",

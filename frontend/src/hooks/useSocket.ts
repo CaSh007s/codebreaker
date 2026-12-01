@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { useChatStore, ChatMessage } from "@/store/useChatStore";
-import { API_BASE_URL } from "@/lib/api";
+import { sessionSocketOptions } from "@/lib/api";
 
-const SOCKET_URL = (process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL).replace(/\/$/, "");
 type Hint = { position: number; digit: string };
 
 export const useSocket = (room?: string) => {
@@ -17,11 +16,9 @@ export const useSocket = (room?: string) => {
 
   useEffect(() => {
     useChatStore.getState().clearMessages();
-    const connection = io(SOCKET_URL, {
-      path: "/socket.io",
-      transports: ["websocket", "polling"],
-      tryAllTransports: true,
-      withCredentials: true,
+    const { url, options } = sessionSocketOptions();
+    const connection = io(url, {
+      ...options,
       autoConnect: false,
     });
     let revision = -1;

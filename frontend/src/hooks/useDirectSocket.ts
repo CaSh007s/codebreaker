@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { io, Socket } from "socket.io-client";
-import { API_BASE_URL, DirectMessageRecord } from "@/lib/api";
+import { sessionSocketOptions, DirectMessageRecord } from "@/lib/api";
 
-const SOCKET_URL = (process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL).replace(/\/$/, "");
 
 export type RealtimeDirectMessage = DirectMessageRecord & { recipient_id: string };
 
@@ -15,11 +14,9 @@ export function useDirectSocket(otherUserId: string) {
 
   useEffect(() => {
     if (!otherUserId) return;
-    const connection = io(SOCKET_URL, {
-      path: "/socket.io",
-      transports: ["websocket", "polling"],
-      tryAllTransports: true,
-      withCredentials: true,
+    const { url, options } = sessionSocketOptions();
+    const connection = io(url, {
+      ...options,
       autoConnect: false,
     });
 

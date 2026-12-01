@@ -61,7 +61,7 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/socket.io")) return;
+  if (request.method !== "GET" || url.origin !== self.location.origin || (url.pathname.startsWith("/socket.io") || url.pathname === "/session-socket")) return;
 
   if (url.pathname.startsWith("/auth/") || url.pathname.startsWith("/social/") || url.pathname.startsWith("/game/") || url.pathname === "/leaderboard" || url.pathname === "/wakeup") return;
 

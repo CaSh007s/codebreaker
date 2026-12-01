@@ -26,8 +26,8 @@ export default function EntryPage() {
     ? requestedRoom
     : null;
   const destination = returnTo || "/play";
-  const { data: currentAccount, isPending } = useQuery({
-    queryKey: ["entry-account"], queryFn: api.getCurrentAccount, networkMode: "always", retry: false, gcTime: 0,
+  const { data: currentAccount, isPending, isError, refetch } = useQuery({
+    queryKey: ["entry-account"], queryFn: api.getCurrentAccount, networkMode: "always", retry: 1, gcTime: 0,
   });
   const setUsername = useGameStore((state) => state.setUsername);
   const [mode, setMode] = useState<"guest" | "login" | "register">(returnTo ? "login" : "guest");
@@ -85,6 +85,9 @@ export default function EntryPage() {
           <p className="mt-3 font-mono text-[9px] uppercase tracking-[0.45em] text-[#538d4e]">ESTABLISH_YOUR_IDENTITY</p>
         </div>
 
+        {isError && <div role="status" className="text-center text-sm text-amber-300">
+          Could not check your saved session. <button type="button" className="underline" onClick={() => void refetch()}>Retry</button>
+        </div>}
         {mode === "guest" ? (
           <div className="w-full space-y-4 rounded-2xl border border-[#3a3a3c] bg-black/30 p-5 text-left shadow-[0_0_40px_rgba(0,0,0,0.35)]">
             <div>

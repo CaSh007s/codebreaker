@@ -4,7 +4,7 @@ import { io } from "socket.io-client";
 import { Bell, Check, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { API_BASE_URL, api, AccountUser, formatAccountIdentity, formatFriendIdentity, FriendRecord, NotificationRecord } from "@/lib/api";
+import { sessionSocketOptions, api, AccountUser, formatAccountIdentity, formatFriendIdentity, FriendRecord, NotificationRecord } from "@/lib/api";
 
 export function NotificationCenter() {
   const router = useRouter();
@@ -44,7 +44,8 @@ export function NotificationCenter() {
 
   useEffect(() => {
     if (!signedIn || api.isLocalAccount()) return;
-    const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL, { withCredentials: true, transports: ["websocket", "polling"], tryAllTransports: true });
+    const { url, options } = sessionSocketOptions();
+    const socket = io(url, options);
     socket.on("challenges_changed", () => window.dispatchEvent(new Event("codebreaker-social-changed")));
     socket.on("connect", () => void refresh());
     return () => { socket.disconnect(); };

@@ -127,6 +127,9 @@ def set_session_cookie(request: Request, response: Response, token: str, *, max_
         same_site = "none" if secure else "lax"
     if same_site == "none":
         secure = True
+    # Non-secret routing hint for clients upgraded from direct API cookies.
+    response.set_cookie("cb_session_route", "app", max_age=SESSION_TTL_SECONDS,
+                        secure=secure, samesite="lax", path="/")
     response.set_cookie(
         SESSION_COOKIE,
         token,

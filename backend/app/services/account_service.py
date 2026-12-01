@@ -100,6 +100,7 @@ def generate_discriminator() -> str:
 
 class AccountService:
     def __init__(self) -> None:
+        self._reconnect_lock = asyncio.Lock()
         self.pool: asyncpg.Pool | None = None
         self.session_secret = os.getenv("SESSION_SECRET", "")
         fallback_path = os.getenv("FALLBACK_ACCOUNT_STORE", "").strip()
@@ -122,9 +123,10 @@ class AccountService:
             return
         if self.fallback_path is None:
             logger.info("Server file account fallback is disabled; Neon remains the production account store")
+        pool = None
         try:
-            self.pool = await asyncpg.create_pool(database_url, min_size=1, max_size=5, command_timeout=10)
-            await self.pool.execute(
+            pool = await asyncpg.create_pool(database_url, min_size=1, max_size=5, command_timeout=10)
+            await pool.execute(
                 """
                 CREATE TABLE IF NOT EXISTS cb_users (
                     id TEXT PRIMARY KEY,
@@ -214,11 +216,21 @@ class AccountService:
                 CREATE INDEX IF NOT EXISTS cb_reports_status_idx ON cb_reports(status, created_at DESC);
                 """
             )
+            self.pool = pool
         except Exception:
             logger.exception("Account storage could not be initialized")
-            if self.pool:
-                await self.pool.close()
+            if pool:
+                await pool.close()
             self.pool = None
+
+    async def _ensure_session_storage(self) -> None:
+        if self.pool or not os.getenv("DATABASE_URL", "").strip():
+            return
+        async with self._reconnect_lock:
+            if not self.pool:
+                await self.initialize()
+        if not self.pool and not self.fallback_path:
+            raise AccountUnavailableError("Account service temporarily unavailable")
 
     async def close(self) -> None:
         if self.pool:
@@ -436,6 +448,7 @@ class AccountService:
     async def register(self, username: str, password: str) -> tuple[dict[str, Any], str]:
         if not self.session_secret:
             raise AccountUnavailableError("Account service is not configured")
+        await self._ensure_session_storage()
         if not self.pool:
             return self._fallback_register(username, password)
         pool = self.pool
@@ -462,9 +475,8 @@ class AccountService:
                 if _attempt == 4:
                     raise UsernameTakenError("Could not reserve a unique callsign handle; please retry") from exc
             except Exception:
-                logger.warning("Neon registration failed; using emergency account fallback", exc_info=True)
-                self.pool = None
-                return self._fallback_register(username, password)
+                logger.warning("Neon registration failed", exc_info=True)
+                raise AccountUnavailableError("Account service temporarily unavailable") from error
             else:
                 self._mirror_fallback_account(row["id"], row["username"], row["discriminator"], password_hash, row["created_at"])
                 return self._user(row), await self._create_session(user_id)
@@ -473,6 +485,7 @@ class AccountService:
     async def login(self, username: str, password: str) -> tuple[dict[str, Any], str]:
         if not self.session_secret:
             raise AccountUnavailableError("Account service is not configured")
+        await self._ensure_session_storage()
         if not self.pool:
             return self._fallback_login(username, password)
         pool = self.pool
@@ -494,9 +507,8 @@ class AccountService:
         except Exception as error:
             if isinstance(error, InvalidCredentialsError):
                 raise
-            logger.warning("Neon login failed; using emergency account fallback", exc_info=True)
-            self.pool = None
-            return self._fallback_login(username, password)
+            logger.warning("Neon login failed", exc_info=True)
+            raise AccountUnavailableError("Account service temporarily unavailable") from error
         if not row or not verify_password(password, row["password_hash"]):
             raise InvalidCredentialsError("Invalid callsign or password")
         self._mirror_fallback_account(row["id"], row["username"], row["discriminator"], row["password_hash"], row["created_at"])
@@ -519,6 +531,7 @@ class AccountService:
             return None
         if not self.session_secret:
             raise AccountUnavailableError("Account service is not configured")
+        await self._ensure_session_storage()
         if not self.pool:
             return self._fallback_user(token)
         pool = self.pool
@@ -531,15 +544,15 @@ class AccountService:
                 """,
                 self._token_hash(token),
             )
-        except Exception:
-            logger.warning("Neon session lookup failed; using emergency account fallback", exc_info=True)
-            self.pool = None
-            return self._fallback_user(token)
+        except Exception as error:
+            logger.warning("Neon session lookup failed", exc_info=True)
+            raise AccountUnavailableError("Account service temporarily unavailable") from error
         return self._user(row) if row else None
 
     async def delete_session(self, token: str | None) -> None:
         if not token or not self.session_secret:
             return
+        await self._ensure_session_storage()
         if self.pool:
             await self.pool.execute("DELETE FROM cb_sessions WHERE token_hash = $1", self._token_hash(token))
         else:
