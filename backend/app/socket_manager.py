@@ -390,7 +390,6 @@ async def submit_guess(sid, data):
             await sio.emit('error', {'message': room['error']}, to=sid)
             return {"ok": False}
         if room:
-            await publish_room('room_update', room, confirm_to=sid)
             if room["status"] == "finished":
                 await publish_room('game_over', room)
                 # System message: game over
@@ -400,6 +399,8 @@ async def submit_guess(sid, data):
                     await emit_system_message(room_id, f"MISSION_COMPLETE — {winner_name} cracked the cipher")
                 else:
                     await emit_system_message(room_id, "MISSION_COMPLETE — Cipher decoded")
+            else:
+                await publish_room('room_update', room, confirm_to=sid)
             return {"ok": True}
     await sio.emit('error', {'message': 'Game is not active or player session has changed'}, to=sid)
     return {"ok": False}

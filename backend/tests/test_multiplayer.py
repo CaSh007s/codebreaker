@@ -117,6 +117,25 @@ async def test_guess_confirms_to_submitter_before_room_broadcast(match):
 
 
 @pytest.mark.asyncio
+async def test_winning_guess_publishes_final_state_to_the_whole_room_first(match):
+    service, room_id = match
+    room = await start_pair(service, room_id)
+    with patch.object(socket_manager, "multiplayer_service", service), patch.object(
+        socket_manager.sio, "emit", new_callable=AsyncMock
+    ) as emit:
+        result = await socket_manager.submit_guess("sid-0", {"room_id": room_id, "guess": room["target"]})
+
+    assert result == {"ok": True}
+    final, chat = emit.await_args_list
+    assert final.args[0] == "game_over"
+    assert final.kwargs["room"] == room_id
+    assert final.kwargs["skip_sid"] is None
+    assert final.args[1]["winner_pid"] == "player-0"
+    assert final.args[1]["status"] == "finished"
+    assert chat.args[0] == "chat_message"
+
+
+@pytest.mark.asyncio
 async def test_disconnect_refresh_and_heartbeat(match):
     service, room_id = match
     await start_pair(service, room_id)

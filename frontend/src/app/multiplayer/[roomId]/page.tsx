@@ -564,13 +564,13 @@ function Room({ roomId }: { roomId: string }) {
       <AnimatePresence>
         {view === "game" && roomData && roomData.status === "finished" && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={roomData.end_reason === "solved" ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-100 overflow-y-auto flex items-start justify-center bg-[#0a0a0b]/90 backdrop-blur-xl p-4 sm:p-8"
+            className={`fixed inset-0 overflow-y-auto flex items-start justify-center bg-[#0a0a0b]/90 backdrop-blur-xl p-4 sm:p-8 ${roomData.end_reason === "solved" ? "z-210" : "z-100"}`}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              initial={roomData.end_reason === "solved" ? false : { opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ delay: 0.2, duration: 0.5, ease: "easeOut" }}
               className="bg-[#121213]/50 border border-white/10 p-6 sm:p-12 rounded-[2.5rem] text-center space-y-10 max-w-2xl w-full shadow-[0_0_50px_rgba(0,0,0,0.5)] border-t-white/20"
