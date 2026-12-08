@@ -94,7 +94,12 @@ function Room({ roomId }: { roomId: string }) {
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const pendingGuess = useRef<{ value: string; attempt: number; timer: number } | null>(null);
+  const pendingGuess = useRef<{
+    value: string;
+    attempt: number;
+    startedAt: RoomData["started_at"];
+    cleanup: () => void;
+  } | null>(null);
   const [guessWarning, setGuessWarning] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
@@ -204,8 +209,12 @@ function Room({ roomId }: { roomId: string }) {
       requestAnimationFrame(() => {
         setRoomData(data);
         const pending = pendingGuess.current;
-        if (pending && data.players[playerId]?.progress.guesses[pending.attempt]?.guess === pending.value) {
-          window.clearTimeout(pending.timer);
+        if (pending && (
+          data.status !== "playing" ||
+          data.started_at !== pending.startedAt ||
+          data.players[playerId]?.progress.guesses[pending.attempt]?.guess === pending.value
+        )) {
+          pending.cleanup();
           pendingGuess.current = null;
           setIsSubmitting(false);
         }
@@ -265,7 +274,7 @@ function Room({ roomId }: { roomId: string }) {
   }, [guessWarning, isConnected, roomId]);
 
   useEffect(() => () => {
-    if (pendingGuess.current) window.clearTimeout(pendingGuess.current.timer);
+    pendingGuess.current?.cleanup();
     pendingGuess.current = null;
   }, [roomId]);
 
@@ -339,28 +348,40 @@ function Room({ roomId }: { roomId: string }) {
     if (pendingGuess.current || !socket?.connected || roomData?.status !== "playing" || !progress) return;
     const finish = (unconfirmed: boolean) => {
       if (pendingGuess.current !== pending) return;
-      window.clearTimeout(pending.timer);
+      pending.cleanup();
       pendingGuess.current = null;
       setIsSubmitting(false);
       if (unconfirmed) setGuessWarning(true);
     };
+    // A saved guess can outlive either the acknowledgement or the board update.
+    const sync = () => {
+      if (pendingGuess.current === pending && socket.connected && document.visibilityState === "visible") {
+        socket.volatile.emit("sync_guess", { room_id: roomId });
+      }
+    };
+    let syncAfterAck: number | undefined;
+    const timeout = window.setTimeout(() => finish(true), 10_000);
+    const retry = window.setInterval(sync, 1_250);
     const pending = {
       value: guess,
       attempt: progress.guesses.length,
-      timer: window.setTimeout(() => finish(true), 10_000),
+      startedAt: roomData.started_at,
+      cleanup: () => {
+        window.clearTimeout(timeout);
+        window.clearTimeout(syncAfterAck);
+        window.clearInterval(retry);
+        document.removeEventListener("visibilitychange", sync);
+      },
     };
     pendingGuess.current = pending;
+    document.addEventListener("visibilitychange", sync);
     setIsSubmitting(true);
     socket.timeout(10_000).emit("submit_guess", { room_id: roomId, guess }, (err: Error | null, result?: { ok: boolean }) => {
-      if (err || !result?.ok) {
-        finish(Boolean(err));
-      } else if (pendingGuess.current === pending) {
-        // Give the room update a frame to render before requesting a fresh copy.
-        window.setTimeout(() => {
-          if (pendingGuess.current === pending && socket.connected) {
-            socket.emit("sync_guess", { room_id: roomId });
-          }
-        }, 150);
+      if (err || pendingGuess.current !== pending) return;
+      if (!result?.ok) {
+        finish(false);
+      } else {
+        syncAfterAck = window.setTimeout(sync, 150);
       }
     });
   };
