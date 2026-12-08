@@ -4,7 +4,8 @@ test("cold startup keeps the loader through backend wake-up and session lookup",
   let attempts = 0;
   const backend = Promise.withResolvers<void>();
   const session = Promise.withResolvers<void>();
-  await page.route("**/wakeup", async route => {
+  const wakeupUrl = new URL("/wakeup", test.info().project.use.baseURL).href;
+  await page.route(wakeupUrl, async route => {
     if (++attempts === 1) return route.fulfill({ status: 503 });
     await backend.promise;
     await route.fulfill({ json: { status: "ok" } });

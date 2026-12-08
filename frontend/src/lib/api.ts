@@ -153,12 +153,12 @@ function saveLocalScore(score: Omit<LeaderboardEntry, "timestamp">): Leaderboard
 }
 
 export const api = {
-  async register(username: string, password: string): Promise<AuthResponse> {
-    return authRequest("/auth/register", username, password);
+  async register(username: string, password: string, rememberMe = true): Promise<AuthResponse> {
+    return authRequest("/auth/register", username, password, rememberMe);
   },
 
-  async login(username: string, password: string): Promise<AuthResponse> {
-    return authRequest("/auth/login", username, password);
+  async login(username: string, password: string, rememberMe = true): Promise<AuthResponse> {
+    return authRequest("/auth/login", username, password, rememberMe);
   },
 
   async updateUsername(username: string): Promise<AuthResponse> {
@@ -211,8 +211,10 @@ export const api = {
   },
 
   async getCurrentAccount(): Promise<AuthResponse | null> {
-    const local = getLocalCurrentAccount();
-    if (isLocalFallbackEnabled() && local) return local;
+    if (isLocalFallbackEnabled()) {
+      const local = getLocalCurrentAccount();
+      if (local) return local;
+    }
     let response: Response;
     try {
       response = await fetch(`${accountOrigin()}/auth/me`, {
@@ -476,14 +478,14 @@ export const api = {
   }
 };
 
-async function authRequest(path: string, username: string, password: string): Promise<AuthResponse> {
+async function authRequest(path: string, username: string, password: string, rememberMe: boolean): Promise<AuthResponse> {
   // A browser-local account is authoritative for this browser. This lets a
   // user keep testing when the API, Neon, or a hosted deployment is down.
   if (isLocalFallbackEnabled() && path === "/auth/register") {
-    return registerLocal(username, password);
+    return registerLocal(username, password, rememberMe);
   }
   if (isLocalFallbackEnabled() && path === "/auth/login" && hasLocalAccount(username)) {
-    return loginLocal(username, password);
+    return loginLocal(username, password, rememberMe);
   }
 
   let response: Response;
@@ -492,15 +494,15 @@ async function authRequest(path: string, username: string, password: string): Pr
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, remember_me: rememberMe }),
     });
   } catch {
-    if (isLocalFallbackEnabled()) return localAuthRequest(path, username, password);
+    if (isLocalFallbackEnabled()) return localAuthRequest(path, username, password, rememberMe);
     throw new Error("OPERATIVE_OFFLINE // ACCOUNT_SERVICE_REQUIRES_ONLINE_UPLINK");
   }
 
   if (response.ok) return normalizeAuthResponse(await response.json());
-  if (response.status >= 500 && isLocalFallbackEnabled()) return localAuthRequest(path, username, password);
+  if (response.status >= 500 && isLocalFallbackEnabled()) return localAuthRequest(path, username, password, rememberMe);
   const error = await response.json().catch(() => null);
   throw new Error(error?.detail || "Account request failed");
 }
@@ -515,9 +517,9 @@ function normalizeAuthResponse(response: AuthResponse): AuthResponse {
   };
 }
 
-function localAuthRequest(path: string, username: string, password: string): Promise<AuthResponse> {
-  if (path === "/auth/register") return registerLocal(username, password);
-  if (path === "/auth/login") return loginLocal(username, password);
+function localAuthRequest(path: string, username: string, password: string, rememberMe: boolean): Promise<AuthResponse> {
+  if (path === "/auth/register") return registerLocal(username, password, rememberMe);
+  if (path === "/auth/login") return loginLocal(username, password, rememberMe);
   return Promise.reject(new Error("Account service is temporarily unavailable"));
 }
 

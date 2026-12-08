@@ -20,7 +20,8 @@ def room_transaction(method):
     """Serialize read/modify/write operations across all backend workers."""
     @wraps(method)
     async def wrapped(self, room_id, *args, **kwargs):
-        async with self.redis_client.lock(f"room_lock:{room_id}", timeout=15, blocking_timeout=10):
+        # Redis otherwise waits 100 ms before retrying even a brief collision between moves.
+        async with self.redis_client.lock(f"room_lock:{room_id}", sleep=0.025, timeout=15, blocking_timeout=10):
             return await method(self, room_id, *args, **kwargs)
     return wrapped
 

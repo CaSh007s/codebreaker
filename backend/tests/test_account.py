@@ -95,3 +95,33 @@ def test_callsign_update_changes_discriminator_only_on_collision(tmp_path):
         assert updated["discriminator"] != second["discriminator"]
 
     asyncio.run(scenario())
+
+
+def test_remember_me_controls_cookie_lifetime_and_logout(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    service = AccountService()
+    service.session_secret = "test-session-secret"
+    service.fallback_path = tmp_path / "accounts.json"
+    monkeypatch.setattr(main, "account_service", service)
+    client = TestClient(main.app, base_url="https://testserver")
+    credentials = {"username": "Pilot", "password": "test-password-123"}
+    for path, options, expected_age in [
+        ("register", {"remember_me": False}, None),
+        ("login", {"remember_me": True}, main.SESSION_TTL_SECONDS),
+        ("login", {"remember_me": False}, None),
+        ("login", {}, main.SESSION_TTL_SECONDS),
+    ]:
+        response = client.post(f"/auth/{path}", json={**credentials, **options})
+        assert response.is_success
+        cookie = next(cookie for cookie in response.cookies.jar if cookie.name == main.SESSION_COOKIE)
+        assert cookie.has_nonstandard_attr("HttpOnly")
+        header = next(h for h in response.headers.get_list("set-cookie") if h.startswith(main.SESSION_COOKIE + "="))
+        if expected_age is None:
+            assert "max-age" not in header.lower() and "expires" not in header.lower()
+        else:
+            assert f"Max-Age={expected_age}" in header
+        assert client.get("/auth/me").is_success
+        assert client.post("/auth/logout").status_code == 204
+        assert client.get("/auth/me").status_code == 401

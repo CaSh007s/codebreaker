@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { API_BASE_URL } from "@/lib/api";
 import { useGameStore } from "@/store/useGameStore";
 import PlayScreen from "@/components/game/PlayScreen";
 import LoadingOverlay from "./LoadingOverlay";
@@ -11,8 +10,8 @@ const offlineKey = "codebreaker_offline_session";
 async function backendReady(signal: AbortSignal) {
   if (!navigator.onLine) return false;
   try {
-    const response = await fetch(`${API_BASE_URL}/wakeup`, { cache: "no-store", signal });
-    return response.ok && (await response.json()).status === "ok";
+    const response = await fetch("/wakeup", { cache: "no-store", signal });
+    return response.ok && (await response.json()).status === "ok" && navigator.onLine;
   } catch {
     return false;
   }

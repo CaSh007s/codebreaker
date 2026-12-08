@@ -32,6 +32,8 @@ export default function EntryPage() {
   const setUsername = useGameStore((state) => state.setUsername);
   const [mode, setMode] = useState<"guest" | "login" | "register">(returnTo ? "login" : "guest");
   const [callsign, setCallsign] = useState(() => randomCallsign());
+  const [accountCallsign, setAccountCallsign] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,8 +62,8 @@ export default function EntryPage() {
     setError(null);
     try {
       const result = mode === "register"
-        ? await api.register(callsign.trim(), password)
-        : await api.login(callsign.trim(), password);
+        ? await api.register(accountCallsign.trim(), password, rememberMe)
+        : await api.login(accountCallsign.trim(), password, rememberMe);
       setUsername(result.user.username);
       sessionStorage.setItem("codebreaker_entry_access", "account");
       window.dispatchEvent(new Event("codebreaker-auth-changed"));
@@ -104,17 +106,21 @@ export default function EntryPage() {
             </div>
           </div>
         ) : (
-          <div className="w-full space-y-4 rounded-2xl border border-[#3a3a3c] bg-black/30 p-5 text-left shadow-[0_0_40px_rgba(0,0,0,0.35)]">
+          <form onSubmit={(event) => { event.preventDefault(); if (!busy) void submitAccount(); }} className="w-full space-y-4 rounded-2xl border border-[#3a3a3c] bg-black/30 p-5 text-left shadow-[0_0_40px_rgba(0,0,0,0.35)]">
             <div>
               <p className="font-mono text-xs font-bold uppercase tracking-widest text-slate-100">{mode === "login" ? "ACCOUNT_LOGIN" : "CREATE_ACCOUNT"}</p>
               <p className="mt-2 font-mono text-[9px] uppercase leading-relaxed text-[#565758]">{mode === "login" ? "Restore your callsign, friends, and notifications. Use CALLSIGN#1234 if needed." : "Create a callsign; a unique four-digit handle is assigned automatically."} If the API is unavailable, it stays on this browser.</p>
             </div>
-            <input value={callsign} maxLength={29} onChange={(event) => { setCallsign(event.target.value); setError(null); }} placeholder={mode === "login" ? "CALLSIGN_OR_CALLSIGN#1234" : "CALLSIGN"} aria-label="Account callsign or handle" className="w-full rounded-lg border border-[#3a3a3c] bg-black/30 px-3 py-3 font-mono text-xs uppercase text-slate-100 outline-none focus:border-[#538d4e]" />
-            <input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(null); }} onKeyDown={(event) => { if (event.key === "Enter") void submitAccount(); }} placeholder="PASSWORD" aria-label="Account password" className="w-full rounded-lg border border-[#3a3a3c] bg-black/30 px-3 py-3 font-mono text-xs text-slate-100 outline-none focus:border-[#538d4e]" />
+            <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={accountCallsign} maxLength={29} onChange={(event) => { setAccountCallsign(event.target.value); setError(null); }} placeholder={mode === "login" ? "CALLSIGN_OR_CALLSIGN#1234" : "CALLSIGN"} aria-label="Account callsign or handle" className="w-full rounded-lg border border-[#3a3a3c] bg-black/30 px-3 py-3 font-mono text-xs uppercase text-slate-100 outline-none focus:border-[#538d4e]" />
+            <input name="password" autoComplete={mode === "login" ? "current-password" : "new-password"} type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(null); }} placeholder="PASSWORD" aria-label="Account password" className="w-full rounded-lg border border-[#3a3a3c] bg-black/30 px-3 py-3 font-mono text-xs text-slate-100 outline-none focus:border-[#538d4e]" />
+            <label className="flex w-fit cursor-pointer items-center gap-2 py-1 font-mono text-xs text-slate-300">
+              <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} className="size-4 accent-[#538d4e]" />
+              Remember me on this device
+            </label>
             {error && <p role="alert" className="font-mono text-[9px] uppercase text-red-400">{error}</p>}
-            <button type="button" disabled={busy} onClick={() => void submitAccount()} className="w-full rounded-lg bg-[#538d4e] py-4 font-mono text-xs font-bold uppercase tracking-widest text-black transition-all hover:bg-[#58a352] disabled:opacity-50">{busy ? "CONNECTING..." : mode === "login" ? "LOGIN" : "CREATE_ACCOUNT"}</button>
+            <button type="submit" disabled={busy} className="w-full rounded-lg bg-[#538d4e] py-4 font-mono text-xs font-bold uppercase tracking-widest text-black transition-all hover:bg-[#58a352] disabled:opacity-50">{busy ? "CONNECTING..." : mode === "login" ? "LOGIN" : "CREATE_ACCOUNT"}</button>
             <button type="button" onClick={() => { setMode("guest"); setPassword(""); setError(null); }} className="w-full rounded-lg border border-[#3a3a3c] py-3 font-mono text-[10px] uppercase text-[#565758] hover:border-[#538d4e] hover:text-[#538d4e]">BACK_TO_GUEST</button>
-          </div>
+          </form>
         )}
 
         {mode === "guest" && error && <p role="alert" className="font-mono text-[9px] uppercase text-red-400">{error}</p>}

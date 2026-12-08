@@ -145,12 +145,15 @@ function findAccount(identity: string, requireDiscriminator = false): LocalAccou
 
 function currentLocalAccount(): LocalAccount | undefined {
   const session = read<LocalSession | null>(SESSION_KEY, null);
-  if (!session) return undefined;
-  return readAccounts().find((account) => account.user.user_id === session.userId);
+  const userId = session?.userId || (typeof window !== "undefined" && window.sessionStorage.getItem(SESSION_KEY));
+  if (!userId) return undefined;
+  return readAccounts().find((account) => account.user.user_id === userId);
 }
 
-function startSession(userId: string): void {
-  write<LocalSession>(SESSION_KEY, { userId });
+function startSession(userId: string, rememberMe: boolean): void {
+  logoutLocal();
+  if (rememberMe) write<LocalSession>(SESSION_KEY, { userId });
+  else window.sessionStorage.setItem(SESSION_KEY, userId);
 }
 
 export function hasLocalAccount(username: string): boolean {
@@ -171,7 +174,7 @@ export function getLocalCurrentAccount(): { user: AccountUser } | null {
   return account ? { user: account.user } : null;
 }
 
-export async function registerLocal(username: string, password: string): Promise<{ user: AccountUser }> {
+export async function registerLocal(username: string, password: string, rememberMe = true): Promise<{ user: AccountUser }> {
   const credentials = validateCredentials(username, password);
   const user: AccountUser = {
     user_id: `local-${randomId()}`,
@@ -186,16 +189,16 @@ export async function registerLocal(username: string, password: string): Promise
   };
   account.verifier = await deriveVerifier(credentials.password, decode(account.salt));
   write(ACCOUNTS_KEY, [...readAccounts(), account]);
-  startSession(user.user_id);
+  startSession(user.user_id, rememberMe);
   return { user };
 }
 
-export async function loginLocal(username: string, password: string): Promise<{ user: AccountUser }> {
+export async function loginLocal(username: string, password: string, rememberMe = true): Promise<{ user: AccountUser }> {
   const account = findAccount(username);
   if (!account) throw new Error("Invalid callsign or password");
   const verifier = await deriveVerifier(password, decode(account.salt));
   if (verifier !== account.verifier) throw new Error("Invalid callsign or password");
-  startSession(account.user.user_id);
+  startSession(account.user.user_id, rememberMe);
   return { user: account.user };
 }
 
@@ -223,6 +226,7 @@ export function updateLocalAvatar(avatarUrl: string): { user: AccountUser } {
 
 export function logoutLocal(): void {
   storage().removeItem(SESSION_KEY);
+  window.sessionStorage.removeItem(SESSION_KEY);
 }
 
 function orderedIds(first: string, second: string): [string, string] {
@@ -513,7 +517,7 @@ export function markLocalNotificationRead(notificationId: string): void {
 
 export function clearLocalAccountData(): void {
   storage().removeItem(ACCOUNTS_KEY);
-  storage().removeItem(SESSION_KEY);
+  logoutLocal();
   storage().removeItem(FRIENDSHIPS_KEY);
   storage().removeItem(NOTIFICATIONS_KEY);
   storage().removeItem(DIRECT_MESSAGES_KEY);

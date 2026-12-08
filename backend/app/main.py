@@ -117,7 +117,7 @@ def is_suspicious_score(entry: LeaderboardRequest) -> bool:
     return entry.score > round(ceiling * 1.1)
 
 
-def set_session_cookie(request: Request, response: Response, token: str, *, max_age: int = SESSION_TTL_SECONDS) -> None:
+def set_session_cookie(request: Request, response: Response, token: str, *, max_age: int | None = SESSION_TTL_SECONDS) -> None:
     # Hosted frontends and APIs commonly use different HTTPS domains. A
     # cross-site cookie is required for the browser to keep that session.
     request_is_https = request.url.scheme == "https" or request.headers.get("origin", "").startswith("https://")
@@ -187,7 +187,7 @@ async def register_account(request: Request, credentials: AccountCredentials, re
         user, token = await account_service.register(credentials.username, credentials.password)
     except (AccountUnavailableError, UsernameTakenError, ValueError) as error:
         raise account_http_error(error) from error
-    set_session_cookie(request, response, token)
+    set_session_cookie(request, response, token, max_age=SESSION_TTL_SECONDS if credentials.remember_me else None)
     return account_response(user)
 
 
@@ -198,7 +198,7 @@ async def login_account(request: Request, credentials: AccountCredentials, respo
         user, token = await account_service.login(credentials.username, credentials.password)
     except (AccountUnavailableError, InvalidCredentialsError, ValueError) as error:
         raise account_http_error(error) from error
-    set_session_cookie(request, response, token)
+    set_session_cookie(request, response, token, max_age=SESSION_TTL_SECONDS if credentials.remember_me else None)
     return account_response(user)
 
 
@@ -560,7 +560,7 @@ async def add_to_leaderboard(request: Request, lb_req: LeaderboardRequest):
 
 @app.get("/wakeup")
 async def wakeup_check():
-    return {"status": "ok"}
+    return JSONResponse(content={"status": "ok"}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")

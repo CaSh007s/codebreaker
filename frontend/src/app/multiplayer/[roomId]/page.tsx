@@ -82,7 +82,8 @@ function Room({ roomId }: { roomId: string }) {
     hintsRevealed,
   } = useSocket(roomId);
 
-  const { toggleOpen, unreadCount } = useChatStore();
+  const toggleOpen = useChatStore((state) => state.toggleOpen);
+  const unreadCount = useChatStore((state) => state.unreadCount);
 
   const [view, setView] = useState<"setup" | "lobby" | "game">(
     "setup",

@@ -7,6 +7,7 @@ IDENTITY_PATTERN = re.compile(r"^[A-Za-z0-9_]{2,24}(#[0-9]{4})?$")
 
 
 class AccountCredentials(BaseModel):
+    remember_me: bool = True
     # Registration accepts a display name; login may also use CALLSIGN#1234.
     username: str = Field(min_length=2, max_length=29, pattern=IDENTITY_PATTERN.pattern)
     password: str = Field(min_length=8, max_length=128)
