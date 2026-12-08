@@ -19,6 +19,7 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   page.on("pageerror", error => errors.push(error.message));
   const sent: string[] = [];
   let dropGuess = false;
+  let dropRoomUpdate = false;
   page.on("websocket", socket => socket.on("framesent", event => sent.push(String(event.payload))));
   await page.routeWebSocket("**/socket.io/**", client => {
     const server = client.connectToServer();
@@ -30,7 +31,12 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
       server.send(message);
     });
     server.onMessage(message => {
-      if (!guessAck || !String(message).startsWith(guessAck)) client.send(message);
+      if (dropRoomUpdate && String(message).startsWith('42["room_update",')) {
+        dropRoomUpdate = false;
+        guessAck = "";
+        return;
+      }
+      if (dropRoomUpdate || !guessAck || !String(message).startsWith(guessAck)) client.send(message);
     });
   });
   const room = `browser-${Date.now()}`;
@@ -57,6 +63,10 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   await expect(page.getByText("01", { exact: true })).toBeVisible();
   await page.keyboard.type("001");
   await expect(page.getByRole("button", { name: "SUBMIT", exact: true })).toBeEnabled();
+  dropRoomUpdate = true;
+  await page.getByRole("button", { name: "SUBMIT", exact: true }).click();
+  await expect(page.getByText("02", { exact: true })).toBeVisible();
+  dropRoomUpdate = false;
   const submissions = sent.filter(frame => frame.includes('"submit_guess"')).length;
   await page.getByRole("button", { name: /^\[CHAT\]/ }).click();
   await page.getByPlaceholder("Transmit message...").fill("123");
@@ -68,7 +78,7 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   await expect(page.getByText(/LOCAL_OPERATIVE|RECONNECTED/).first()).toBeVisible();
   await expect(page.getByText("Bravo", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /HINT_LIMIT_REACHED/ })).toBeDisabled();
-  await expect(page.getByText("01", { exact: true })).toBeVisible();
+  await expect(page.getByText("02", { exact: true })).toBeVisible();
 
   await context.setOffline(true);
   await expect(page.getByText("Connecting to game server…", { exact: true })).toBeVisible();

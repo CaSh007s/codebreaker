@@ -352,7 +352,16 @@ function Room({ roomId }: { roomId: string }) {
     pendingGuess.current = pending;
     setIsSubmitting(true);
     socket.timeout(10_000).emit("submit_guess", { room_id: roomId, guess }, (err: Error | null, result?: { ok: boolean }) => {
-      if (err || !result?.ok) finish(Boolean(err));
+      if (err || !result?.ok) {
+        finish(Boolean(err));
+      } else if (pendingGuess.current === pending) {
+        // Give the room update a frame to render before requesting a fresh copy.
+        window.setTimeout(() => {
+          if (pendingGuess.current === pending && socket.connected) {
+            socket.emit("sync_guess", { room_id: roomId });
+          }
+        }, 150);
+      }
     });
   };
 
@@ -553,7 +562,8 @@ function Room({ roomId }: { roomId: string }) {
                 onHint={handleGetHint}
                 toggleChat={toggleOpen}
                 unreadCount={unreadCount}
-                isSubmitting={isSubmitting || !isConnected || showHowToPlay || showAbandonConfirm}
+                isSubmitting={isSubmitting}
+                inputBlocked={!isConnected || showHowToPlay || showAbandonConfirm}
               />
             </motion.div>
           </div>
@@ -570,9 +580,9 @@ function Room({ roomId }: { roomId: string }) {
             className={`fixed inset-0 overflow-y-auto flex items-start justify-center bg-[#0a0a0b]/90 backdrop-blur-xl p-4 sm:p-8 ${roomData.end_reason === "solved" ? "z-210" : "z-100"}`}
           >
             <motion.div
-              initial={roomData.end_reason === "solved" ? false : { opacity: 0, scale: 0.9, y: 20 }}
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ delay: 0.2, duration: 0.5, ease: "easeOut" }}
+              transition={{ delay: roomData.end_reason === "solved" ? 0 : 0.2, duration: 0.5, ease: "easeOut" }}
               className="bg-[#121213]/50 border border-white/10 p-6 sm:p-12 rounded-[2.5rem] text-center space-y-10 max-w-2xl w-full shadow-[0_0_50px_rgba(0,0,0,0.5)] border-t-white/20"
             >
               {(() => {
@@ -993,6 +1003,7 @@ interface GameViewProps {
   toggleChat: () => void;
   unreadCount: number;
   isSubmitting: boolean;
+  inputBlocked: boolean;
 }
 
 function GameView({
@@ -1006,6 +1017,7 @@ function GameView({
   toggleChat,
   unreadCount,
   isSubmitting,
+  inputBlocked,
 }: GameViewProps) {
   const [currentGuess, setCurrentGuess] = useState("");
   const me = roomData.players[mySid];
@@ -1024,35 +1036,29 @@ function GameView({
   };
 
   const handleKeyPress = (num: string) => {
-    if (isGameOver || isSubmitting) return;
+    if (isGameOver || isSubmitting || inputBlocked) return;
     if (currentGuess.length < targetLength) {
       setCurrentGuess((prev) => prev + num);
     }
   };
 
   const handleBackspace = () => {
-    if (isGameOver || isSubmitting) return;
+    if (isGameOver || isSubmitting || inputBlocked) return;
     setCurrentGuess((prev) => prev.slice(0, -1));
   };
 
   const handleSubmit = () => {
-    if (!isGameOver && !isSubmitting && currentGuess.length === targetLength) {
+    if (!isGameOver && !isSubmitting && !inputBlocked && currentGuess.length === targetLength) {
       onSubmitGuess(currentGuess);
     }
   };
 
-  // Only clear a submitted guess once the server has recorded it.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setCurrentGuess(""));
-    return () => cancelAnimationFrame(frame);
-  }, [me?.progress.attempts]);
-
-  // Reset input buffer when a new match starts
-  useEffect(() => {
-    if (roomData.status === "playing") {
-      setTimeout(() => setCurrentGuess(""), 0);
-    }
-  }, [roomData.status]);
+  const attempts = me?.progress.attempts;
+  const [inputAttempt, setInputAttempt] = useState(attempts);
+  if (inputAttempt !== attempts) {
+    setInputAttempt(attempts);
+    setCurrentGuess("");
+  }
 
   return (
     <div className="flex flex-col h-full w-full gap-2 max-h-screen overflow-hidden">
@@ -1228,7 +1234,7 @@ function GameView({
               codeLength={targetLength}
               status={roomData.status}
               isLoading={isSubmitting}
-              timerActionBlocked={false}
+              timerActionBlocked={inputBlocked}
               struckKeys={struckKeys}
               onToggleStruckKey={toggleStruckKey}
             />

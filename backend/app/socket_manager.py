@@ -406,6 +406,16 @@ async def submit_guess(sid, data):
     return {"ok": False}
 
 @game_event
+async def sync_guess(sid, data):
+    room_id = data["room_id"]
+    if sid_to_room.get(sid) != room_id:
+        return
+    room = await multiplayer_service.get_room(room_id)
+    if room and any(player.get("sid") == sid for player in room["players"].values()):
+        await publish_room("room_update", room, to=sid)
+
+
+@game_event
 async def surrender(sid, data):
     room_id = data.get('room_id')
     if room_id:
