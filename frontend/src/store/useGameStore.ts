@@ -14,6 +14,7 @@ interface Guess {
 }
 
 interface GameStore {
+  offlineSession: boolean;
   gameId: string | null;
   status: GameStatus;
   mode: GameMode;
@@ -81,6 +82,7 @@ function persistOfflineGame(game: OfflineGameState | null) {
 const savedOfflineGame = readOfflineGame();
 
 export const useGameStore = create<GameStore>()((set, get) => ({
+  offlineSession: false,
   gameId: savedOfflineGame?.gameId ?? null,
   status: savedOfflineGame?.status ?? "active",
   mode: "classic",
@@ -142,6 +144,30 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       struckKeys: [],
       offlineGame: null,
     });
+    function startLocalGame() {
+      const offlineGame = createOfflineGame(
+        length,
+        infiniteMode ? undefined : maxAttempts,
+        allowRepeats,
+        timerLimit ?? undefined,
+        levelLabel,
+        infiniteMode,
+      );
+      persistOfflineGame(offlineGame);
+      set({
+        gameId: offlineGame.gameId,
+        offlineGame,
+        attemptsRemaining: offlineGame.maxAttempts,
+        isLoading: false,
+        error: "OFFLINE_MODE // LOCAL_MISSION_ACTIVE",
+        view: "game",
+        startedAt: offlineGame.createdAt,
+      });
+    }
+    if (get().offlineSession) {
+      startLocalGame();
+      return;
+    }
     try {
       const data = await api.createGame(
         mode, 
@@ -172,24 +198,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         set({ isLoading: false });
         return;
       }
-      const offlineGame = createOfflineGame(
-        length,
-        infiniteMode ? undefined : maxAttempts,
-        allowRepeats,
-        timerLimit ?? undefined,
-        levelLabel,
-        infiniteMode,
-      );
-      persistOfflineGame(offlineGame);
-      set({
-        gameId: offlineGame.gameId,
-        offlineGame,
-        attemptsRemaining: offlineGame.maxAttempts,
-        isLoading: false,
-        error: "OFFLINE_MODE // LOCAL_MISSION_ACTIVE",
-        view: "game",
-        startedAt: offlineGame.createdAt,
-      });
+      startLocalGame();
     }
   },
 
@@ -311,7 +320,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         }
         set({ status: "surrendered", revealedCode: data.secret_code, isLoading: false });
         // Post to leaderboard as resigned
-        await api.postScore({
+        await (get().offlineSession ? api.saveLocalScore : api.postScore)({
             username,
             level: currentLevelLabel,
             tries: guesses.length,

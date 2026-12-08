@@ -143,7 +143,7 @@ export default function LoadingOverlay({ onContinueOffline }: { onContinueOfflin
                         onClick={onContinueOffline}
                         className="min-h-11 self-center rounded-lg border border-[#538d4e]/50 bg-[#538d4e]/10 px-5 font-mono text-xs font-bold uppercase tracking-widest text-[#82b77d] transition-colors hover:border-[#538d4e] hover:bg-[#538d4e]/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#82b77d]"
                     >
-                        Continue offline
+                        Play offline
                     </button>
                 )}
             </div>

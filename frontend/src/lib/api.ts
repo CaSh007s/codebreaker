@@ -430,6 +430,8 @@ export const api = {
     return entries.map(normalizeEntry);
   },
 
+  saveLocalScore,
+
   async postScore(score: Omit<LeaderboardEntry, "timestamp">): Promise<LeaderboardEntry> {
     let entry: LeaderboardEntry;
     try {
