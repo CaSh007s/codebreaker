@@ -77,7 +77,6 @@ export default function EntryPage() {
 
   return (
     <main className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-[#0a0a0b] px-4 py-8 text-slate-100 selection:bg-[#538d4e]/30">
-      <LoadingOverlay />
       <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(83,141,78,0.09),transparent_48%)]" />
       <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="relative z-10 flex w-full max-w-md flex-col items-center gap-7 text-center">
         <div>

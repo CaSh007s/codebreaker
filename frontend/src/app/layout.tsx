@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import AppShell from "@/components/navigation/AppShell";
+import StartupGate from "@/components/ui/StartupGate";
+import LoadingOverlay from "@/components/ui/LoadingOverlay";
 import { Suspense } from "react";
 
 const geistSans = Geist({
@@ -60,9 +62,11 @@ export default function RootLayout({
           }}
         />
         <Providers>
-          <Suspense fallback={<div className="min-h-dvh bg-[#080a08]" />}>
-            <AppShell>{children}</AppShell>
-          </Suspense>
+          <StartupGate>
+            <Suspense fallback={<LoadingOverlay />}>
+              <AppShell>{children}</AppShell>
+            </Suspense>
+          </StartupGate>
         </Providers>
       </body>
     </html>

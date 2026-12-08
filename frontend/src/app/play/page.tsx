@@ -46,11 +46,10 @@ export default function Home() {
     };
   }, [router, singleMode]);
 
-  if (!entryReady) return null;
+  if (!entryReady) return <LoadingOverlay />;
 
   return (
     <main className="relative flex h-dvh w-full flex-col bg-[#0a0a0b] text-slate-100 overflow-hidden selection:bg-[#538d4e]/30">
-      <LoadingOverlay />
       <TopHeader />
 
       <div

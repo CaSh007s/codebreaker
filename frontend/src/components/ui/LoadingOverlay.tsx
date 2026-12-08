@@ -1,10 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-
-const RAW_URL = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:8000";
-const BACKEND_URL = RAW_URL.replace(/\/$/, ""); // Strip trailing slash
 
 const BOOT_LOGS = [
   "INITIATING TACTICAL HANDSHAKE",
@@ -18,94 +15,23 @@ const BOOT_LOGS = [
   "DEPLOYING FIELD AGENTS",
   "SECURING SIGNAL STRENGTH",
   "MAPPING GEOSPATIAL COORDINATES",
-  "UPLINK_STABLE // READY_FOR_DEPLOYMENT"
 ];
 
-export default function LoadingOverlay() {
-  const [logs, setLogs] = useState<string[]>([]);
-  const [show, setShow] = useState(false);
-  const [complete, setComplete] = useState(false);
-
-  const addLog = useCallback((msg: string) => {
-    setLogs(prev => [...prev.slice(-4), `>> [SYSTEM]: ${msg}`]);
-  }, []);
-
+export default function LoadingOverlay({ onContinueOffline }: { onContinueOffline?: () => void }) {
+  const [logCount, setLogCount] = useState(0);
   useEffect(() => {
-    // Only show if backend hasn't been woken in this session
-    if (sessionStorage.getItem("cb_backend_woken")) {
-      return;
-    }
-    setShow(true);
-
-    let stopped = false;
-    let finished = false;
-    let logIndex = 0;
-    let retry: ReturnType<typeof setTimeout>;
-    let dismiss: ReturnType<typeof setTimeout>;
-    let controller: AbortController | undefined;
-    // The backend may be cold, but single-player has a local fallback and
-    // should never be blocked by the wake-up animation.
-    const dismissTimer = setTimeout(() => setShow(false), 4000);
-    const logInterval = setInterval(() => {
-      if (logIndex < BOOT_LOGS.length && !finished) {
-        addLog(BOOT_LOGS[logIndex]);
-        logIndex++;
-      }
+    const interval = setInterval(() => {
+      setLogCount(count => Math.min(count + 1, BOOT_LOGS.length));
     }, 1200);
-
-    const checkHealth = async () => {
-      if (stopped || finished) return;
-      controller = new AbortController();
-      const timeoutId = setTimeout(() => controller?.abort(), 10000);
-      try {
-        
-        const res = await fetch(`${BACKEND_URL}/wakeup`, { 
-            signal: controller.signal,
-            mode: 'cors' 
-        });
-        if (res.ok && !stopped) {
-          finished = true;
-          setComplete(true);
-          sessionStorage.setItem("cb_backend_woken", "true");
-          addLog("HANDSHAKE COMPLETE. WELCOME OPERATIVE.");
-          clearInterval(logInterval);
-          // If was already up, disappear faster
-          dismiss = setTimeout(() => setShow(false), logIndex === 0 ? 500 : 1500);
-        }
-      } catch {
-        // Cold starts and temporary network failures are retried sequentially.
-      } finally {
-        clearTimeout(timeoutId);
-        if (!stopped && !finished) retry = setTimeout(checkHealth, 3000);
-      }
-    };
-
-    checkHealth();
-
-    return () => {
-      stopped = true;
-      controller?.abort();
-      clearInterval(logInterval);
-      clearTimeout(retry);
-      clearTimeout(dismiss);
-      clearTimeout(dismissTimer);
-    };
-  }, [addLog]);
-
-  if (!show) return null;
+    return () => clearInterval(interval);
+  }, []);
+  const logs = BOOT_LOGS.slice(Math.max(0, logCount - 5), logCount);
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key="overlay"
-        initial={{ opacity: 1 }}
-        exit={{ 
-          opacity: 0, 
-          scale: 1.05,
-          filter: "blur(20px) contrast(1.2)",
-          transition: { duration: 0.8, ease: "circIn" }
-        }}
-        className="fixed inset-0 z-9999 pointer-events-none bg-[#0a0a0b] flex flex-col items-center justify-center overflow-hidden"
+      <div
+        role="status"
+        aria-label="Starting Codebreaker"
+        className="fixed inset-0 z-9999 bg-[#0a0a0b] flex flex-col items-center overflow-x-hidden overflow-y-auto px-4 py-6"
       >
         {/* Background Grid */}
         <div className="absolute inset-0 opacity-[0.03] pointer-events-none bg-[radial-gradient(#538d4e_1px,transparent_1px)] bg-size-[24px_24px]" />
@@ -116,96 +42,110 @@ export default function LoadingOverlay() {
         <div className="absolute bottom-8 left-8 w-12 h-12 border-b-2 border-l-2 border-[#538d4e]/20" />
         <div className="absolute bottom-8 right-8 w-12 h-12 border-b-2 border-r-2 border-[#538d4e]/20" />
 
-        {/* Central UI */}
-        <div className="relative w-80 h-80 flex items-center justify-center scale-90 sm:scale-100">
-            {/* Pulsing Glow */}
-            <motion.div
-                animate={{ 
-                    opacity: [0.1, 0.2, 0.1],
-                    scale: [1, 1.2, 1]
-                }}
-                transition={{ duration: 4, repeat: Infinity }}
-                className="absolute inset-0 bg-[#538d4e] rounded-full blur-[80px]"
-            />
-
-            {/* Rotating Rings */}
-            {[0, 1, 2].map((i) => (
+        <div className="relative my-auto flex w-full max-w-md shrink-0 flex-col items-center gap-4">
+            {/* Central UI */}
+            <div className="relative flex h-80 w-80 items-center justify-center scale-90 sm:scale-100">
+                {/* Pulsing Glow */}
                 <motion.div
-                    key={i}
-                    animate={{ rotate: i % 2 === 0 ? 360 : -360 }}
-                    transition={{ 
-                        duration: 8 + i * 4, 
-                        repeat: Infinity, 
-                        ease: "linear" 
+                    animate={{
+                        opacity: [0.1, 0.2, 0.1],
+                        scale: [1, 1.2, 1]
                     }}
-                    className={`absolute rounded-full border border-[#538d4e]/${10 + i * 10}`}
-                    style={{
-                        inset: `${i * 24}px`,
-                        borderStyle: i === 1 ? 'dashed' : 'solid'
-                    }}
+                    transition={{ duration: 4, repeat: Infinity }}
+                    className="absolute inset-0 bg-[#538d4e] rounded-full blur-[80px]"
                 />
-            ))}
 
-            {/* Scanning Radar Bar */}
-            <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-                className="absolute inset-0 bg-linear-to-t from-transparent via-[#538d4e]/5 to-transparent rounded-full"
-            />
-            
-            {/* Center Core */}
-            <div className="relative flex flex-col items-center">
+                {/* Rotating Rings */}
+                {[0, 1, 2].map((i) => (
+                    <motion.div
+                        key={i}
+                        animate={{ rotate: i % 2 === 0 ? 360 : -360 }}
+                        transition={{
+                            duration: 8 + i * 4,
+                            repeat: Infinity,
+                            ease: "linear"
+                        }}
+                        className={`absolute rounded-full border border-[#538d4e]/${10 + i * 10}`}
+                        style={{
+                            inset: `${i * 24}px`,
+                            borderStyle: i === 1 ? 'dashed' : 'solid'
+                        }}
+                    />
+                ))}
+
+                {/* Scanning Radar Bar */}
                 <motion.div
-                    animate={{ 
-                        opacity: [0.4, 1, 0.4],
-                        scale: [0.98, 1.02, 0.98]
-                    }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                    className="flex flex-col items-center"
-                >
-                    <span className="text-[#538d4e] font-mono text-4xl font-black -tracking-widest drop-shadow-[0_0_15px_rgba(83,141,78,0.5)]">
-                        CODEBREAKER
-                    </span>
-                   
-                    <div className="flex items-center gap-2 mt-2">
-                        <div className={`w-1.5 h-1.5 rounded-full ${complete ? 'bg-[#538d4e] shadow-[0_0_8px_#538d4e]' : 'bg-red-500 animate-pulse'}`} />
-                        <span className="text-[10px] font-mono text-white/40 tracking-[0.4em] uppercase font-bold">
-                            {complete ? "UPLINK_SECURED" : "HANDSHAKE_PENDING"}
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+                    className="absolute inset-0 bg-linear-to-t from-transparent via-[#538d4e]/5 to-transparent rounded-full"
+                />
+
+                {/* Center Core */}
+                <div className="relative flex flex-col items-center">
+                    <motion.div
+                        animate={{
+                            opacity: [0.4, 1, 0.4],
+                            scale: [0.98, 1.02, 0.98]
+                        }}
+                        transition={{ duration: 2, repeat: Infinity }}
+                        className="flex flex-col items-center"
+                    >
+                        <span className="text-[#538d4e] font-mono text-4xl font-black -tracking-widest drop-shadow-[0_0_15px_rgba(83,141,78,0.5)]">
+                            CODEBREAKER
                         </span>
-                    </div>
 
-                    {/* Integrated Progress Bar */}
-                    <div className="w-48 h-0.5 bg-[#538d4e]/10 rounded-full mt-6 overflow-hidden">
-                        <motion.div 
-                            initial={{ width: "0%" }}
-                            animate={{ width: complete ? "100%" : "70%" }}
-                            transition={{ 
-                                duration: complete ? 1 : 20, 
-                                ease: complete ? "easeOut" : "linear" 
-                            }}
-                            className="h-full bg-[#538d4e] shadow-[0_0_15px_#538d4e]"
-                        />
-                    </div>
-                </motion.div>
+                        <div className="flex items-center gap-2 mt-2">
+                            <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                            <span className="text-[10px] font-mono text-white/40 tracking-[0.4em] uppercase font-bold">
+                                HANDSHAKE_PENDING
+                            </span>
+                        </div>
+
+                        {/* Integrated Progress Bar */}
+                        <div className="w-48 h-0.5 bg-[#538d4e]/10 rounded-full mt-6 overflow-hidden">
+                            <motion.div
+                                initial={{ width: "0%" }}
+                                animate={{ width: "70%" }}
+                                transition={{
+                                    duration: 20,
+                                    ease: "linear"
+                                }}
+                                className="h-full bg-[#538d4e] shadow-[0_0_15px_#538d4e]"
+                            />
+                        </div>
+                    </motion.div>
+                </div>
             </div>
-        </div>
 
-        {/* Tactical Console Logs */}
-        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-[90%] max-w-md h-24 flex flex-col justify-end">
-            <div className="space-y-1.5">
-                <AnimatePresence initial={false}>
-                    {logs.map((log, i) => (
-                        <motion.div
-                            key={log + i}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="font-mono text-[9px] sm:text-[10px] text-[#538d4e]/60 flex items-start gap-2"
-                        >
-                            <span className="shrink-0 opacity-50">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
-                            <span className="truncate">{log}</span>
-                        </motion.div>
-                    ))}
-                </AnimatePresence>
+            {/* Tactical Console Logs */}
+            <div className="min-h-24 w-full">
+                <div className="space-y-1.5">
+                    <AnimatePresence initial={false}>
+                        {logs.map((log, i) => (
+                            <motion.div
+                                key={log + i}
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                className="font-mono text-[9px] sm:text-[10px] text-[#538d4e]/60 flex items-start gap-2"
+                            >
+                                <span className="shrink-0 opacity-50">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
+                                <span className="truncate">&gt;&gt; [SYSTEM]: {log}</span>
+                            </motion.div>
+                        ))}
+                    </AnimatePresence>
+                </div>
+            </div>
+
+            <div className="flex min-h-11 justify-center">
+                {onContinueOffline && (
+                    <button
+                        type="button"
+                        onClick={onContinueOffline}
+                        className="min-h-11 self-center rounded-lg border border-[#538d4e]/50 bg-[#538d4e]/10 px-5 font-mono text-xs font-bold uppercase tracking-widest text-[#82b77d] transition-colors hover:border-[#538d4e] hover:bg-[#538d4e]/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#82b77d]"
+                    >
+                        Continue offline
+                    </button>
+                )}
             </div>
         </div>
 
@@ -220,7 +160,6 @@ export default function LoadingOverlay() {
                  <div key={i} className="w-1 h-1 bg-[#538d4e] rounded-full" />
              ))}
         </div>
-      </motion.div>
-    </AnimatePresence>
+      </div>
   );
 }
