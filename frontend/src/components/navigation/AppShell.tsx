@@ -18,7 +18,8 @@ import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, API_BASE_URL, AccountUser } from "@/lib/api";
+import { api, AccountUser } from "@/lib/api";
+import { backendReady } from "@/lib/backendStatus";
 import { NotificationCenter } from "@/components/social/SocialCenter";
 import { useGameStore } from "@/store/useGameStore";
 
@@ -148,20 +149,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    let pending: AbortController | undefined;
     const checkService = async () => {
-      if (!navigator.onLine) {
-        if (active) setServiceOnline(false);
-        return;
-      }
-      try {
-        const response = await fetch(`${API_BASE_URL}/health`, {
-          cache: "no-store",
-        });
-        if (active) setServiceOnline(response.ok);
-      } catch {
-        if (active) setServiceOnline(false);
-      }
+      pending?.abort();
+      const probe = new AbortController();
+      pending = probe;
+      const ready = await backendReady(AbortSignal.any([probe.signal, AbortSignal.timeout(10_000)]));
+      if (!probe.signal.aborted) setServiceOnline(ready);
     };
     void checkService();
     const timer = window.setInterval(() => void checkService(), 30_000);
@@ -169,7 +163,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
-      active = false;
+      pending?.abort();
       window.clearInterval(timer);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);

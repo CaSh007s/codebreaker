@@ -34,6 +34,24 @@ test("cold startup keeps the loader through backend wake-up and session lookup",
   await expect(loader).toBeHidden();
 });
 
+test("the sidebar uses the app's wake-up endpoint and recovers when it responds", async ({ page }) => {
+  let checks = 0;
+  let ready = false;
+  const wakeupUrl = new URL("/wakeup", test.info().project.use.baseURL).href;
+  await page.route(wakeupUrl, route => ++checks === 1 || ready
+    ? route.fulfill({ json: { status: "ok" } })
+    : route.fulfill({ status: 503 }));
+  await page.route("**/health", route => route.fulfill({ status: 503 }));
+  await page.route("**/auth/me", route => route.fulfill({ status: 401 }));
+  await page.addInitScript(() => sessionStorage.setItem("codebreaker_entry_access", "guest"));
+
+  await page.goto("/play");
+  await expect(page.getByTitle("Service offline")).toContainText("Offline");
+  ready = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByTitle("Service online")).toContainText("Operational");
+});
+
 test("a failed wake-up exposes Play offline below the logs on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   let recovered = false;
