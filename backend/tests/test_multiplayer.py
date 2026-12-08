@@ -99,6 +99,24 @@ async def test_simultaneous_guesses_preserve_both_players(match):
 
 
 @pytest.mark.asyncio
+async def test_guess_confirms_to_submitter_before_room_broadcast(match):
+    service, room_id = match
+    room = await start_pair(service, room_id)
+    guess = "9999" if room["target"] != "9999" else "0000"
+    with patch.object(socket_manager, "multiplayer_service", service), patch.object(
+        socket_manager.sio, "emit", new_callable=AsyncMock
+    ) as emit:
+        result = await socket_manager.submit_guess("sid-0", {"room_id": room_id, "guess": guess})
+
+    assert result == {"ok": True}
+    confirmation, broadcast = emit.await_args_list
+    assert confirmation.kwargs == {"to": "sid-0", "ignore_queue": True}
+    assert confirmation.args[1]["players"]["player-0"]["progress"]["guesses"][0]["guess"] == guess
+    assert broadcast.kwargs["room"] == room_id
+    assert broadcast.kwargs["skip_sid"] == "sid-0"
+
+
+@pytest.mark.asyncio
 async def test_disconnect_refresh_and_heartbeat(match):
     service, room_id = match
     await start_pair(service, room_id)

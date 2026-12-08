@@ -94,7 +94,8 @@ function Room({ roomId }: { roomId: string }) {
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const pendingGuess = useRef(false);
+  const pendingGuess = useRef<{ value: string; attempt: number; timer: number } | null>(null);
+  const [guessWarning, setGuessWarning] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
@@ -202,6 +203,12 @@ function Room({ roomId }: { roomId: string }) {
       const data = lastRoomData as unknown as RoomData;
       requestAnimationFrame(() => {
         setRoomData(data);
+        const pending = pendingGuess.current;
+        if (pending && data.players[playerId]?.progress.guesses[pending.attempt]?.guess === pending.value) {
+          window.clearTimeout(pending.timer);
+          pendingGuess.current = null;
+          setIsSubmitting(false);
+        }
 
         // Auto-transition view if we are already in the player list
         if (playerId && data.players[playerId]) {
@@ -246,11 +253,21 @@ function Room({ roomId }: { roomId: string }) {
       } else if (msg && msg !== "Room not found") {
         requestAnimationFrame(() => {
           setError(msg || "AN_ERROR_OCCURRED");
-          setIsSubmitting(false); // Reset submitting on error
         });
       }
     }
   }, [lastError, router]);
+
+  useEffect(() => {
+    if (!guessWarning || !isConnected) return;
+    const timer = window.setTimeout(() => setGuessWarning(false), 7_000);
+    return () => window.clearTimeout(timer);
+  }, [guessWarning, isConnected, roomId]);
+
+  useEffect(() => () => {
+    if (pendingGuess.current) window.clearTimeout(pendingGuess.current.timer);
+    pendingGuess.current = null;
+  }, [roomId]);
 
   const handleSetupComplete = () => {
     if (!isConnected || !roomData || !playerId) {
@@ -318,13 +335,24 @@ function Room({ roomId }: { roomId: string }) {
   };
 
   const submitGuess = (guess: string) => {
-    if (pendingGuess.current || !socket?.connected || roomData?.status !== "playing") return;
-    pendingGuess.current = true;
-    setIsSubmitting(true);
-    socket.timeout(10_000).emit("submit_guess", { room_id: roomId, guess }, (err: Error | null) => {
-      pendingGuess.current = false;
+    const progress = roomData?.players[playerId]?.progress;
+    if (pendingGuess.current || !socket?.connected || roomData?.status !== "playing" || !progress) return;
+    const finish = (unconfirmed: boolean) => {
+      if (pendingGuess.current !== pending) return;
+      window.clearTimeout(pending.timer);
+      pendingGuess.current = null;
       setIsSubmitting(false);
-      if (err) setError("Could not confirm guess. Check your connection before retrying.");
+      if (unconfirmed) setGuessWarning(true);
+    };
+    const pending = {
+      value: guess,
+      attempt: progress.guesses.length,
+      timer: window.setTimeout(() => finish(true), 10_000),
+    };
+    pendingGuess.current = pending;
+    setIsSubmitting(true);
+    socket.timeout(10_000).emit("submit_guess", { room_id: roomId, guess }, (err: Error | null, result?: { ok: boolean }) => {
+      if (err || !result?.ok) finish(Boolean(err));
     });
   };
 
@@ -361,6 +389,11 @@ function Room({ roomId }: { roomId: string }) {
       className={`relative flex h-dvh w-full flex-col bg-[#0a0a0b] text-slate-100 items-center selection:bg-[#538d4e]/30 p-2 sm:p-4 ${view === "game" ? "justify-start overflow-hidden" : "overflow-y-auto"}`}
     >
       <BinaryBackground />
+      {guessWarning && (
+        <div role="alert" className="pointer-events-none fixed inset-x-4 bottom-6 z-200 mx-auto w-fit max-w-[calc(100%-2rem)] rounded-lg border border-amber-400/40 bg-black/95 px-4 py-3 text-center text-sm text-amber-200 shadow-lg">
+          Could not confirm guess. Check your connection before retrying.
+        </div>
+      )}
       {(!isConnected || (error && view !== "setup")) && (
         <div role="status" className="fixed top-2 z-150 rounded bg-black/90 px-4 py-2 text-xs text-amber-300">
           {!isConnected ? "Connecting to game server…" : error}

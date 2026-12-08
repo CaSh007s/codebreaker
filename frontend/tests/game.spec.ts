@@ -18,7 +18,21 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   const sent: string[] = [];
+  let dropGuess = false;
   page.on("websocket", socket => socket.on("framesent", event => sent.push(String(event.payload))));
+  await page.routeWebSocket("**/socket.io/**", client => {
+    const server = client.connectToServer();
+    let guessAck = "";
+    client.onMessage(message => {
+      const guessPacket = String(message).match(/^42(\d+)\["submit_guess",/);
+      if (guessPacket && dropGuess) return;
+      if (guessPacket) guessAck = `43${guessPacket[1]}[`;
+      server.send(message);
+    });
+    server.onMessage(message => {
+      if (!guessAck || !String(message).startsWith(guessAck)) client.send(message);
+    });
+  });
   const room = `browser-${Date.now()}`;
   await page.goto(`/multiplayer/${room}?mode=standard&level=3&repeats=false`);
   await setup(page, "Alpha");
@@ -41,6 +55,8 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   await page.keyboard.type("000");
   await page.getByRole("button", { name: "SUBMIT", exact: true }).click();
   await expect(page.getByText("01", { exact: true })).toBeVisible();
+  await page.keyboard.type("001");
+  await expect(page.getByRole("button", { name: "SUBMIT", exact: true })).toBeEnabled();
   const submissions = sent.filter(frame => frame.includes('"submit_guess"')).length;
   await page.getByRole("button", { name: /^\[CHAT\]/ }).click();
   await page.getByPlaceholder("Transmit message...").fill("123");
@@ -67,6 +83,22 @@ test("two tabs register, play, chat, refresh, reconnect and rematch", async ({ p
   await opponent.getByRole("button", { name: "ACCEPT_REMATCH" }).click();
   await expect(page.getByText("MISSION_ABANDONED", { exact: true })).toBeHidden();
   await expect(page.getByRole("button", { name: /GET_HINT/ })).toBeEnabled();
+  await page.keyboard.type("001");
+  await page.clock.install();
+  dropGuess = true;
+  await page.getByRole("button", { name: "SUBMIT", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.clock.fastForward(10_100);
+  const warning = page.getByRole("alert").filter({ hasText: "Could not confirm guess." });
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(8_000);
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("Connecting to game server…", { exact: true })).toBeHidden();
+  await page.clock.fastForward(6_000);
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(1_100);
+  await expect(warning).toBeHidden();
   expect(errors).toEqual([]);
 });
 

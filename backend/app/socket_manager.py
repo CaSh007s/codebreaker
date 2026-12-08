@@ -120,7 +120,7 @@ def _get_player_username(room, sid):
     return "UNKNOWN"
 
 
-async def publish_room(event, room, *, to=None):
+async def publish_room(event, room, *, to=None, confirm_to=None):
     """Never send the answer, mapping, session IDs or private hints during play."""
     public = deepcopy(room)
     public.pop("accepted_challenges", None)
@@ -134,7 +134,11 @@ async def publish_room(event, room, *, to=None):
         player.pop("token", None)
         player.setdefault("connection_status", "connected" if player.get("connected", False) else "disconnected")
         player["progress"].pop("hints", None)
-    await sio.emit(event, public, to=to, room=None if to else room["room_id"])
+    if confirm_to:
+        # The submitting socket is local to this worker. Confirm the saved move
+        # before waiting for the cross-worker broadcast to the other players.
+        await sio.emit(event, public, to=confirm_to, ignore_queue=True)
+    await sio.emit(event, public, to=to, room=None if to else room["room_id"], skip_sid=confirm_to)
 
 
 async def send_hint_history(room, sid):
@@ -386,7 +390,7 @@ async def submit_guess(sid, data):
             await sio.emit('error', {'message': room['error']}, to=sid)
             return {"ok": False}
         if room:
-            await publish_room('room_update', room)
+            await publish_room('room_update', room, confirm_to=sid)
             if room["status"] == "finished":
                 await publish_room('game_over', room)
                 # System message: game over
